@@ -256,7 +256,7 @@ async function _fetchLevelVisibility(lat, lon, modelKey, startDateStr, endDateSt
             .catch(() => fetchJsonFromServers(ICON_SERVERS[modelKey], query(base), opts))
         : await fetchJsonFromServers(ICON_SERVERS[modelKey], query(base), opts);
     const hourly = data.hourly;
-    const { vis } = visibilitySeries(columnFromHourly(hourly, nLevels), hourly, { lat, lon });
+    const { vis } = visibilitySeries(columnFromHourly(hourly, nLevels), hourly, { lat, lon, model: modelKey });
     return new Map(hourly.time.map((t, i) => [t, Number.isFinite(vis[i]) ? Math.round(vis[i]) : null]));
 }
 
