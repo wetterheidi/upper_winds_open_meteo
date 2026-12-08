@@ -10,7 +10,7 @@ import { AppState } from './state.js';
 import { CONVERSIONS, ISA_CONSTANTS, DEWPOINT_COEFFICIENTS, EARTH_RADIUS_METERS, BEAUFORT, ENSEMBLE_VISUALIZATION, QFE_ACCURACY } from './constants.js';
 import { Settings } from "./settings.js";
 import { I18n } from './i18n.js';
-import { OM_PRIMARY, OM_LEGACY, OM_PUBLIC, fetchJsonFromServers, fetchDemElevation } from './openMeteoServers.js';
+import { OM_PRIMARY, OM_PUBLIC, fetchJsonFromServers, fetchDemElevation } from './openMeteoServers.js';
 
 // Private Variablen für das Handler-System
 let customErrorHandler = console.error;
@@ -1311,10 +1311,10 @@ export class Utils {
         const latitudes = points.map(p => p.lat.toFixed(4)).join(',');
         const longitudes = points.map(p => p.lng.toFixed(4)).join(',');
 
-        // Zuerst die ratenlimitfreien Server (open-meteo.wetterheidi.de, dann Michaels);
+        // Zuerst der ratenlimitfreie eigene Server (open-meteo.wetterheidi.de);
         // die öffentliche Instanz mit 429-Behandlung unten bleibt der Rückfall.
         try {
-            const { data } = await fetchJsonFromServers([OM_PRIMARY, OM_LEGACY],
+            const { data } = await fetchJsonFromServers([OM_PRIMARY],
                 `/v1/elevation?latitude=${latitudes}&longitude=${longitudes}`, {
                     timeoutMs: 20000,
                     validate: (d) => Array.isArray(d.elevation) && d.elevation.length === points.length

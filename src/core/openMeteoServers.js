@@ -5,8 +5,10 @@
  *
  * Seit 2026-09 ist open-meteo.wetterheidi.de der bevorzugte Server: er hostet
  * ICON-D2, ICON-EU und ICON Global mit identischem API-Aufbau wie Michaels Server
- * (CORS offen), dazu Oberflächenfelder, meta.json und DEM90-Höhen. Michaels Server
- * und die öffentliche Instanz bleiben als Fallback.
+ * (CORS offen), dazu Oberflächenfelder, meta.json und DEM90-Höhen. Die öffentliche
+ * Instanz bleibt Fallback. Michaels Server (open-meteo.mah.priv.at, ICON Global auf
+ * open-meteo-temp.mah.priv.at) waren bis 2026-12 ebenfalls Fallback und sind
+ * abgeschaltet.
  *
  * Bekannte Eigenheiten (Stichprobe 2026-09-27):
  *  - `elevation` in /v1/forecast-Antworten ist dort (wie auf Michaels Server) die
@@ -20,26 +22,24 @@
  */
 
 export const OM_PRIMARY = 'https://open-meteo.wetterheidi.de';
-export const OM_LEGACY = 'https://open-meteo.mah.priv.at';
-export const OM_LEGACY_ICON_GLOBAL = 'https://open-meteo-temp.mah.priv.at';
 export const OM_PUBLIC = 'https://api.open-meteo.com';
 
 /** Modelllevel-/ICON-Server je Modell in Prioritätsreihenfolge. */
 export const ICON_SERVERS = {
-    icon_d2:     [OM_PRIMARY, OM_LEGACY],
-    icon_eu:     [OM_PRIMARY, OM_LEGACY],
-    icon_global: [OM_PRIMARY, OM_LEGACY_ICON_GLOBAL],
+    icon_d2:     [OM_PRIMARY],
+    icon_eu:     [OM_PRIMARY],
+    icon_global: [OM_PRIMARY],
 };
 
 /** DEM90-Geländehöhe (/v1/elevation): modellunabhängig. */
-export const ELEVATION_SERVERS = [OM_PRIMARY, OM_LEGACY, OM_PUBLIC];
+export const ELEVATION_SERVERS = [OM_PRIMARY, OM_PUBLIC];
 
 export const hostOf = (base) => new URL(base).host;
 
 /**
  * Höchstalter eines Modelllaufs (meta.json), bevor ein Server als eingefroren gilt.
  * ICON läuft alle 3-6 h; ein Lauf älter als 24 h heißt: Ingestion steht (so geschehen
- * auf open-meteo-temp.mah.priv.at, Stand 17.09.2026).
+ * auf Michaels früherem ICON-Global-Server, Stand 17.09.2026).
  */
 export const MAX_RUN_AGE_SECONDS = 24 * 3600;
 
