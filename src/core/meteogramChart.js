@@ -161,6 +161,7 @@ export async function generateMeteogram(sliderIndex) {
     const surfaceWindSpeedData = [];
     const surfaceWindGustData = [];
     const precipData = [];
+    const precipSurface = []; // 2-m-Werte je Balken, für Schneeregen (translateWmoCodeToTaf)
 
     let pointsProcessed = 0;
     for (const i of timeIndicesForDay) {
@@ -175,6 +176,7 @@ export async function generateMeteogram(sliderIndex) {
         surfaceWindSpeedData.push(parseFloat(Utils.convertWind(weatherData.wind_speed_10m[i], windUnit, 'km/h').toFixed(1)));
         surfaceWindGustData.push(parseFloat(Utils.convertWind(weatherData.wind_gusts_10m[i], windUnit, 'km/h').toFixed(1)));
         precipData.push(weatherData.weather_code ? (weatherData.weather_code[i] ?? 0) : 0);
+        precipSurface.push({ t2m: tempC, rh2m: weatherData.relative_humidity_2m?.[i] });
 
         const interpolated = weatherManager.interpolateWeatherData(weatherData, i, 100, baseHeight, 'm');
 
@@ -272,7 +274,7 @@ export async function generateMeteogram(sliderIndex) {
                 ctx.save();
                 ctx.fillStyle = fillColor;
                 ctx.fillRect(x - stepWidth / 2, barTop, stepWidth, barHeight);
-                const label = Utils.translateWmoCodeToTaf(code);
+                const label = Utils.translateWmoCodeToTaf(code, precipSurface[idx]);
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
                 ctx.font = 'bold 8px sans-serif';
                 ctx.textAlign = 'center';

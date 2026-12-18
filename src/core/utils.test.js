@@ -406,3 +406,13 @@ describe('calculateTASFromGroundSpeed', () => {
     });
   });
 });
+describe('translateWmoCodeToTaf mit Schneeregen', () => {
+    it('schreibt Regen/Schnee bei Mischphase als RASN/SNRA', () => {
+        const sleet = { t2m: 1.0, rh2m: 96 };
+        expect(Utils.translateWmoCodeToTaf(61, sleet)).toBe('-RASN');
+        expect(Utils.translateWmoCodeToTaf(73, sleet)).toBe('SNRA');
+        expect(Utils.translateWmoCodeToTaf(61, { t2m: 6, rh2m: 90 })).toBe('-RA');
+        expect(Utils.translateWmoCodeToTaf(66, sleet)).toBe('-FZRA');
+        expect(Utils.translateWmoCodeToTaf(61)).toBe('-RA');
+    });
+});

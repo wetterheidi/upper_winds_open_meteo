@@ -53,7 +53,8 @@ export async function updateWeatherDisplay(index, tableContainerId, timeContaine
 
     const visibility = AppState.weatherData.visibility?.[index];
     const weatherCode = AppState.weatherData.weather_code?.[index];
-    const significantWeather = Utils.translateWmoCodeToTaf(weatherCode);
+    const significantWeather = Utils.translateWmoCodeToTaf(weatherCode, {
+        t2m: AppState.weatherData.temperature_2m?.[index], rh2m: AppState.weatherData.relative_humidity_2m?.[index] });
 
     console.log(`--- Bodenwetter für Index ${index} ---`);
     console.log(`Sichtweite (Visibility): ${visibility ?? 'N/A'} m`);

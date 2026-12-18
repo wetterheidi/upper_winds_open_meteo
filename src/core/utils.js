@@ -11,6 +11,7 @@ import { CONVERSIONS, ISA_CONSTANTS, DEWPOINT_COEFFICIENTS, EARTH_RADIUS_METERS,
 import { Settings } from "./settings.js";
 import { I18n } from './i18n.js';
 import { OM_PRIMARY, OM_PUBLIC, fetchJsonFromServers, fetchDemElevation } from './openMeteoServers.js';
+import { sleetMetar } from 'meteokit/precipphase';
 
 // Private Variablen für das Handler-System
 let customErrorHandler = console.error;
@@ -710,10 +711,14 @@ export class Utils {
 
     /**
      * Translates a WMO 4677 weather code into a TAF/METAR significant weather string.
+     * ICON liefert keinen Schneeregen-Code: Mit `surface` (2-m-Temperatur °C,
+     * relative Feuchte %) wird Schneeregen nach Koistinen & Saltikoff (1998)
+     * abgeleitet (meteokit/precipphase) und als RASN bzw. SNRA geschrieben.
      * @param {number|string} code - The numeric WMO weather code.
+     * @param {{t2m?: number, rh2m?: number}} [surface] - 2-m-Werte derselben Stunde.
      * @returns {string} The corresponding TAF/METAR code or a descriptive string.
      */
-    static translateWmoCodeToTaf(code) {
+    static translateWmoCodeToTaf(code, surface = null) {
         const wmoToTafMap = {
             0: 'NSW', 1: 'NSW', 2: 'NSW', 3: 'NSW',
             45: 'FG', 48: 'FZFG',
@@ -727,7 +732,8 @@ export class Utils {
         if (isNaN(codeNum)) {
             return 'N/A';
         }
-        return wmoToTafMap[codeNum] || 'N/A';
+        const token = wmoToTafMap[codeNum] || 'N/A';
+        return surface ? sleetMetar(token, codeNum, surface) : token;
     }
 
     /**

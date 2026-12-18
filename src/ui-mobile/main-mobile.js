@@ -705,7 +705,7 @@ async function downloadSurfaceDataAsAscii() {
         return;
     }
 
-    const { time, wind_direction_10m, wind_speed_10m, wind_gusts_10m, visibility, weather_code, temperature_2m } = AppState.weatherData;
+    const { time, wind_direction_10m, wind_speed_10m, wind_gusts_10m, visibility, weather_code, temperature_2m, relative_humidity_2m } = AppState.weatherData;
     const windUnit = getWindSpeedUnit();
     const tempUnit = getTemperatureUnit();
     const timeZone = Settings.getValue('timeZone', 'radio', 'Z');
@@ -732,7 +732,7 @@ async function downloadSurfaceDataAsAscii() {
         const formattedTemp = (typeof temp === 'number') ? temp.toFixed(1) : 'N/A';
 
         const visibilityStr = visibility?.[i] ?? 'N/A';
-        const weatherStr = Utils.translateWmoCodeToTaf(weather_code?.[i]);
+        const weatherStr = Utils.translateWmoCodeToTaf(weather_code?.[i], { t2m: temperature_2m?.[i], rh2m: relative_humidity_2m?.[i] });
 
         content += `${date}\t${timeStr}\t${wind_direction_10m[i]}\t${windString}\t${visibilityStr}\t${weatherStr}\t${formattedTemp}\n`;
     }
@@ -880,7 +880,7 @@ async function exportComprehensiveReportAsHtml() {
             </thead>
             <tbody>`;
 
-    const { time, wind_direction_10m, wind_speed_10m, wind_gusts_10m, visibility, weather_code, temperature_2m } = AppState.weatherData;
+    const { time, wind_direction_10m, wind_speed_10m, wind_gusts_10m, visibility, weather_code, temperature_2m, relative_humidity_2m } = AppState.weatherData;
     const todayIndices = time.map((t, i) => DateTime.fromISO(t).toFormat('yyyy-MM-dd') === today ? i : -1).filter(i => i !== -1);
 
     for (const i of todayIndices) {
@@ -903,7 +903,7 @@ async function exportComprehensiveReportAsHtml() {
             <td>${windDirectionFormatted}</td>
             <td>${windString}</td>
             <td>${visibilityStr}</td>
-            <td>${Utils.translateWmoCodeToTaf(weather_code?.[i])}</td>
+            <td>${Utils.translateWmoCodeToTaf(weather_code?.[i], { t2m: temperature_2m?.[i], rh2m: relative_humidity_2m?.[i] })}</td>
             <td>${cloudLayerString}</td>
             <td>${(typeof temp === 'number' ? temp.toFixed(1) : 'N/A')}</td>
         </tr>`;
