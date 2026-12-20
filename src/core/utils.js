@@ -713,7 +713,7 @@ export class Utils {
      * Translates a WMO 4677 weather code into a TAF/METAR significant weather string.
      * ICON liefert keinen Schneeregen-Code: Mit `surface` (2-m-Temperatur °C,
      * relative Feuchte %) wird Schneeregen nach Koistinen & Saltikoff (1998)
-     * abgeleitet (meteokit/precipphase) und als RASN bzw. SNRA geschrieben.
+     * abgeleitet (meteokit/precipphase) und als RASN bzw. SNRA geschrieben; Schneeschauer (SHSN) bleiben.
      * @param {number|string} code - The numeric WMO weather code.
      * @param {{t2m?: number, rh2m?: number}} [surface] - 2-m-Werte derselben Stunde.
      * @returns {string} The corresponding TAF/METAR code or a descriptive string.
