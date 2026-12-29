@@ -131,7 +131,7 @@ export const WEATHER_MODELS = {
         'ncep_rrfs_north_america': 'ncep_rrfs_north_america',
         'arome_france': 'meteofrance_arome_france0025',
         'gem_hrdps_continental': 'cmc_gem_hrdps',
-        'gem_regional': 'cmc_gem_rdps'
+        'gem_regional': 'cmc_gem_rdps_10km'
     },
     /**
      * Höchstzahl der Kalendertage, die je Modell angefragt werden (start_date..end_date).
