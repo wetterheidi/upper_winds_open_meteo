@@ -10,7 +10,6 @@ import { Utils } from './utils.js';
 import { saveRecordedTrack, retryPendingTracks } from './trackManager.js';
 import { analyzeTerrainClearance } from './jumpPlanner.js';
 import { analyzeCloudLayers, interpolateWeatherData } from './weatherManager.js';
-import { fetchSoundingData } from './soundingManager.js';
 
 let store;
 beforeEach(() => {
@@ -116,28 +115,5 @@ describe('Level unterhalb der Geländehöhe', () => {
             expect(spd).toBeLessThanOrEqual(25.1);
             expect(dir).toBe(270);
         });
-    });
-});
-
-describe('Progtemp', () => {
-    const level = (p, z) => ({ p_hPa: p, z_m: z, T_C: 5, Td_C: 0, wspd_kn: 10, wdir_deg: 270, clc_pct: 0 });
-    const file = [{ run_date: '20260101', run_hour: '00', surface_p_hPa: 940, valid_time: '2026-01-01T00:00', levels: [level(939, 10), level(900, 370), level(800, 1330)] }];
-    beforeEach(() => {
-        vi.stubGlobal('fetch', vi.fn(async url => (String(url).endsWith('index.json')
-            ? { ok: true, json: async () => ['sounding_ICON-D2_20260101_00Z_48.00N_11.00E.json'] }
-            : String(url).includes('sounding_') ? { ok: true, json: async () => file } : { ok: false, status: 500 })));
-    });
-
-    it('lässt die Geländehöhe des DIP unverändert und bezieht die Level darauf', async () => {
-        const data = await fetchSoundingData(48, 11, null);
-        expect(AppState.lastAltitude).toBe(500);
-        expect(data.geopotential_height_900hPa).toEqual([870]);
-    });
-
-    it('schätzt die Geländehöhe nur, wenn sie fehlt', async () => {
-        AppState.lastAltitude = 'N/A';
-        await fetchSoundingData(48, 11, null);
-        expect(AppState.lastAltitude).toBeGreaterThan(600);
-        expect(AppState.lastAltitude).toBeLessThan(660);
     });
 });

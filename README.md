@@ -60,6 +60,7 @@ The project utilizes a modular architecture optimized for web and mobile platfor
 * **`constants.js`**: Contains global static constants (physics, conversions, API URLs, UI defaults).
 * **`heightUnits.js`**: Single place for the m/ft unit of planner heights. Input fields and stored settings are always in the selected height unit; read them for calculations or exports via `getHeightSettingMeters` / `storedHeightToMeters`.
 * **`weatherManager.js`**: Handles fetching and interpolation of weather data from Open-Meteo. Includes cloud layer analysis and the ICON fallback when api.open-meteo.com is down (outage flag in `openMeteoServers.js`).
+* **`soundingManager.js`**: Prog temps from tlogpviewer.wetterheidi.de as automatic substitute when the ICON model-level server fails (model levels → prog temp → pressure levels). Used only for the same ICON model within 20 km of an ordered site, with similar elevation, a recent run (D2 9 h, EU 12 h, Global 15 h) and a forecast that covers the selected time.
 * **`jumpPlanner.js`**: Contains pure calculation logic for skydiving aspects (freefall, canopy, JRT, landing pattern, cutaway, terrain analysis).
 * **`locationManager.js`**: Logic for location search (Open-Meteo Geocoding, Overpass API for POIs) and management of favorites/history.
 * **`ensembleManager.js`**: Manages fetching, processing, and preparing data for ensemble forecasts. Matches the main forecast by timestamp (not slider index) and refetches when the DIP or the historical date changes.

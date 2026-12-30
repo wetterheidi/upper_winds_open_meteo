@@ -9,7 +9,6 @@ import { Utils } from '../core/utils.js';
 import { Settings } from '../core/settings.js';
 import { convertHeightSettings } from '../core/heightUnits.js';
 import { fetchEnsembleWeatherData, processAndVisualizeEnsemble } from '../core/ensembleManager.js';
-import { SOUNDING_MODEL_ID } from '../core/soundingManager.js';
 import { CUSTOM_PROFILE_MODEL_ID } from '../core/customProfileImport.js';
 import { I18n } from '../core/i18n.js';
 
@@ -100,11 +99,9 @@ export function updateModelSelectUI(availableModels) {
     availableModels.forEach(model => {
         const option = document.createElement('option');
         option.value = model;
-        option.textContent = model === 'dwd_icon_d2_sounding'
-            ? '★ ICON-D2 Progtemp (DWD)'
-            : model === CUSTOM_PROFILE_MODEL_ID
-                ? `★ ${I18n.t('custom_profile.model_label')}`
-                : model.replace(/_/g, ' ').toUpperCase();
+        option.textContent = model === CUSTOM_PROFILE_MODEL_ID
+            ? `★ ${I18n.t('custom_profile.model_label')}`
+            : model.replace(/_/g, ' ').toUpperCase();
         modelSelect.appendChild(option);
     });
     // Ein ausgewähltes Eigenes Profil bleibt ausgewählt (es wird nie in den Settings gespeichert)
@@ -127,7 +124,7 @@ export function updateEnsembleModelUI(availableModels) {
     const submenu = document.getElementById('ensembleModelsSubmenu');
     if (!submenu) return;
     submenu.innerHTML = '';
-    availableModels.filter(m => m !== SOUNDING_MODEL_ID && m !== CUSTOM_PROFILE_MODEL_ID).forEach(model => {
+    availableModels.filter(m => m !== CUSTOM_PROFILE_MODEL_ID).forEach(model => {
         const li = document.createElement('li');
         const label = document.createElement('label');
         label.className = 'radio-label';

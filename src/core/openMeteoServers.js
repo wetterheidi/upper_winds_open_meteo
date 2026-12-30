@@ -142,13 +142,24 @@ export async function fetchJsonFromServers(servers, pathAndQuery, { timeoutMs = 
 }
 
 const demCache = new Map();
+/** Ersatzhöhen für Punkte, solange kein Server antwortet (s. setDemSubstitute). */
+const demSubstitutes = new Map();
+const demKey = (lat, lng) => `${Number(lat).toFixed(4)},${Number(lng).toFixed(4)}`;
+
+/**
+ * Hinterlegt eine Geländehöhe aus anderer Quelle für einen Punkt. fetchDemElevation versucht
+ * weiterhin zuerst die Server und nutzt sie nur, wenn keiner liefert.
+ */
+export function setDemSubstitute(lat, lng, elevation) {
+    demSubstitutes.set(demKey(lat, lng), elevation);
+}
 
 /**
  * DEM90-Geländehöhe eines Punkts über ELEVATION_SERVERS (statisch, gecacht).
- * @returns {Promise<number|null>} Höhe in m MSL oder null, wenn kein Server liefert.
+ * @returns {Promise<number|null>} Höhe in m MSL oder null, wenn weder Server noch Ersatzhöhe liefern.
  */
 export async function fetchDemElevation(lat, lng) {
-    const key = `${Number(lat).toFixed(4)},${Number(lng).toFixed(4)}`;
+    const key = demKey(lat, lng);
     if (demCache.has(key)) return demCache.get(key);
     const first = (d) => (Array.isArray(d.elevation) ? d.elevation[0] : d.elevation);
     try {
@@ -160,6 +171,6 @@ export async function fetchDemElevation(lat, lng) {
         demCache.set(key, first(data));
         return first(data);
     } catch {
-        return null; // nicht cachen -- nächster Aufruf versucht es erneut
+        return demSubstitutes.get(key) ?? null; // nicht cachen -- nächster Aufruf versucht es erneut
     }
 }

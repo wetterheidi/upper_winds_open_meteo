@@ -11,7 +11,7 @@ import { Settings } from './settings.js';
 import { WEATHER_MODELS, API_URLS, STANDARD_PRESSURE_LEVELS, THUNDERSTORM_CODES, CONVERSIONS } from './constants.js';
 import { DateTime } from 'luxon';
 import { I18n } from './i18n.js';
-import { SOUNDING_MODEL_ID, checkSoundingAvailability, fetchSoundingData } from './soundingManager.js';
+import { fetchSoundingFallback } from './soundingManager.js';
 import { MODEL_LEVEL_ELIGIBLE, fetchModelLevelData, fetchIconRunMeta } from './modelLevelManager.js';
 import {
     OM_PUBLIC, ICON_SERVERS, hostOf, fetchJsonFromServers, hasValuesFromNow,
@@ -234,16 +234,8 @@ export async function fetchWeatherForLocation(lat, lng, currentTime = null, hist
     // Gewünschtes Modell vor dem Neuaufbau der Auswahl merken (für den ICON-Ausweichfall)
     const wantedModel = document.getElementById('modelSelect')?.value || Settings.state.userSettings.model;
 
-    // 1. Prüfen, welche Modelle verfügbar sind (Open-Meteo + Progtemp parallel)
-    const [{ models: availableModels, degraded }, soundingAvailable] = await Promise.all([
-        checkAvailableModels(lat, lng),
-        checkSoundingAvailability(lat, lng)
-    ]);
-
-    // Progtemp-Option am Ende der Liste eintragen, wenn ein Standort im 20-km-Umkreis liegt
-    if (soundingAvailable) {
-        availableModels.push(SOUNDING_MODEL_ID);
-    }
+    // 1. Prüfen, welche Modelle verfügbar sind
+    const { models: availableModels, degraded } = await checkAvailableModels(lat, lng);
     // Ein importiertes Eigenes Profil bleibt wählbar, solange es geladen ist
     if (hasCustomProfile()) {
         availableModels.push(CUSTOM_PROFILE_MODEL_ID);
@@ -630,15 +622,7 @@ async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride
             return getCustomProfileWeatherData();
         }
 
-        // Progtemp-Modell abfangen: Sounding-Daten statt Open-Meteo laden
-        if (selectedModelValue === SOUNDING_MODEL_ID) {
-            AppState.lastDataSource = null;
-            AppState.lastDataServer = null;
-            AppState.lastOrography = null;
-            return await fetchSoundingData(lat, lon, currentTime);
-        }
-
-        // Bei regulären Modellen sicherstellen, dass keine Progtemp-Level aktiv sind
+        // Level der zuvor geladenen Daten (Modelllevel, Progtemp, eigenes Profil) verwerfen
         AppState.customPressureLevels = null;
 
         const modelMap = WEATHER_MODELS.API_MAP;
@@ -710,7 +694,8 @@ async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride
         // Modelllevel-Servern versuchen (primär open-meteo.wetterheidi.de, s. modelLevelManager) (mehr vertikale Auflösung als die 13 Standard-Drucklevel unten).
         // Nur für Forecast-Anfragen (die Modelllevel-Server bieten kein historisches Pendant).
         // Bei jedem Fehler (Netzwerk, Standort außerhalb der Server-Bbox, ...) automatischer
-        // Fallback auf die bestehende Pressure-Level-Logik weiter unten.
+        // Fallback: zuerst ein aktuelles Progtemp in der Nähe (gleiche vertikale Auflösung,
+        // anderer Rechner), sonst die Pressure-Level-Logik weiter unten.
         if (!isHistorical && MODEL_LEVEL_ELIGIBLE.includes(selectedModelValue)) {
             try {
                 // Volles Modellfenster anfragen; liefert ein Server kürzer (z. B. der alte
@@ -722,8 +707,19 @@ async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride
                 await _syncRunInfo(`https://${AppState.lastDataServer.host}`, metaServer, modelApiIdentifierForMeta);
                 return levelData;
             } catch (e) {
-                console.warn(`[weatherManager] Modelllevel-Daten für ${selectedModelValue} nicht verfügbar, Fallback auf Pressure-Level:`, e.message);
+                console.warn(`[weatherManager] Modelllevel-Daten für ${selectedModelValue} nicht verfügbar, Fallback auf Progtemp bzw. Pressure-Level:`, e.message);
                 AppState.customPressureLevels = null;
+                try {
+                    const soundingData = await fetchSoundingFallback(lat, lon, selectedModelValue, currentTime);
+                    Utils.handleMessage(I18n.t('messages.sounding_fallback', {
+                        run: AppState.lastModelRun,
+                        until: `${soundingData.time.at(-1).replace('T', ' ')}Z`,
+                    }));
+                    return soundingData;
+                } catch (soundingError) {
+                    console.warn('[weatherManager] Kein Progtemp als Ersatz:', soundingError.message);
+                    AppState.customPressureLevels = null;
+                }
             }
         }
 

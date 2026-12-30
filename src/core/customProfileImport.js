@@ -17,7 +17,7 @@
 
 import { CONVERSIONS } from './constants.js';
 
-/** Model-ID für das Modell-Dropdown / AppState, analog zu SOUNDING_MODEL_ID. */
+/** Model-ID für das Modell-Dropdown / AppState. */
 export const CUSTOM_PROFILE_MODEL_ID = 'custom_profile';
 
 /** Max. Abstand (m) des ersten Messpunkts mit gültigem Wind vom Boden, um als Bodenwind zu gelten. */

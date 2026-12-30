@@ -1,38 +1,47 @@
 /**
  * @file soundingManager.js
- * @description Verwaltet den Abruf und die Konvertierung von hochaufgelösten
- * ICON-D2/EU/GLOBAL Progtemp-Daten aus dem wetterheidi/sounding_data GitHub-Repository.
- * Die Daten werden in das Open-Meteo-kompatible weatherData-Format überführt,
- * sodass alle bestehenden Features (Zeitslider, Jump-Planner, Charts) unverändert
- * mit den hochaufgelösten Modelleveln des DWD arbeiten können.
- * Modellpriorität: ICON-D2 > ICON-EU > ICON-GLOBAL.
+ * @description Progtemps (tlogpviewer.wetterheidi.de) als automatischer Ersatz für die
+ * ICON-Modelllevel-Daten, wenn deren Server ausfällt: Modelllevel -> Progtemp -> Pressure-Level
+ * (s. weatherManager.fetchWeather). Kein eigener Eintrag in der Modellauswahl.
+ *
+ * Die Dateien werden je Ort für ICON-D2, ICON-EU und/oder ICON Global bestellt (Repo sounding_data,
+ * locations.json) und liegen auf einem anderen Rechner als die Modelllevel-Daten. Bei deren Ausfall
+ * bleibt also der letzte Lauf abrufbar, neue kommen nicht nach - deshalb das Höchstalter.
  */
 
 import { AppState } from './state.js';
-import { CONVERSIONS } from './constants.js';
+import { CONVERSIONS, QFE_ACCURACY } from './constants.js';
+import { OM_PUBLIC, hostOf, fetchJsonFromServers, fetchDemElevation, setDemSubstitute } from './openMeteoServers.js';
 
 // ===================================================================
 // Konstanten
 // ===================================================================
 
-/** Model-ID, die im Dropdown erscheint und intern zur Erkennung genutzt wird. */
-export const SOUNDING_MODEL_ID = 'dwd_icon_d2_sounding';
-
 const SERVER_BASE_URL = 'https://tlogpviewer.wetterheidi.de/data';
-const INDEX_URL = `${SERVER_BASE_URL}/index.json`;
-const RAW_BASE_URL = SERVER_BASE_URL;
-const OPENMETEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+
 const MAX_DISTANCE_KM = 20;
-const CACHE_TTL_MS = 60 * 60 * 1000; // 1 Stunde
+/** Bis zu dieser Entfernung zählt der Höhenunterschied zwischen DIP und Progtemp-Ort nicht. */
+const SAME_SITE_KM = 3;
+/** So weit muss die Vorhersage mindestens noch reichen. */
+const MIN_REMAINING_MS = 6 * HOUR_MS;
+/** Oberste genutzte Fläche: darüber liegen die Level enger als 1 hPa (ICON Global). */
+const TOP_PRESSURE_HPA = 100;
 
-// Modellpriorität: Index 0 = höchste Auflösung / Präferenz
-const MODEL_PRIORITY = ['ICON-D2', 'ICON-EU', 'ICON-GLOBAL'];
-
-const OPENMETEO_MODEL_MAP = {
-    'ICON-D2':     'icon_d2',
-    'ICON-EU':     'icon_eu',
-    'ICON-GLOBAL': 'icon_global',
+/**
+ * Modellname in den Dateinamen und Höchstalter des Laufs. Im Normalbetrieb ist der jüngste Lauf bis
+ * zu 5-8 h (D2/EU, Abruf alle 3 h) bzw. rund 10 h (Global, alle 6 h) alt; deutlich ältere Läufe sind
+ * schlechter als frische Pressure-Level-Daten.
+ */
+const MODELS = {
+    icon_d2:     { fileModel: 'ICON-D2', maxAgeMs: 9 * HOUR_MS },
+    icon_eu:     { fileModel: 'ICON-EU', maxAgeMs: 12 * HOUR_MS },
+    icon_global: { fileModel: 'ICON',    maxAgeMs: 15 * HOUR_MS },
 };
+
+/** z. B. sounding_ICON-D2_20261230_03Z_47.98N_11.23E_OM.json (ohne _OM: direkt aus DWD-Opendata) */
+const FILE_PATTERN = /^sounding_(ICON(?:-D2|-EU)?)_(\d{4})(\d{2})(\d{2})_(\d{2})Z_(\d+\.\d+)([NS])_(\d+\.\d+)([EW])(?:_OM)?\.json$/;
 
 let _fileListCache = null;
 let _fileListCacheTime = 0;
@@ -42,113 +51,86 @@ let _fileListCacheTime = 0;
 // ===================================================================
 
 /**
- * Prüft, ob für die gegebenen Koordinaten ein Progtemp-Standort innerhalb von
- * MAX_DISTANCE_KM verfügbar ist.
+ * Lädt das Progtemp desselben ICON-Modells für den DIP als Open-Meteo-kompatibles weatherData.
+ * Setzt AppState.customPressureLevels, lastModelRun, lastDataSource, lastDataServer und lastOrography.
  * @param {number} lat
  * @param {number} lng
- * @returns {Promise<boolean>}
+ * @param {string} model - 'icon_d2' | 'icon_eu' | 'icon_global'
+ * @param {string|null} targetTime - gewählter Zeitpunkt (ISO, UTC) oder null für jetzt
+ * @returns {Promise<object>}
+ * @throws {Error} wenn es kein nahes, aktuelles Progtemp gibt, das den Zeitpunkt abdeckt.
  */
-export async function checkSoundingAvailability(lat, lng) {
-    try {
-        const files = await _fetchFileList();
-        const locations = _extractLocations(files);
-        return _findNearestLocation(lat, lng, locations) !== null;
-    } catch (e) {
-        console.warn('[soundingManager] Verfügbarkeitsprüfung fehlgeschlagen:', e.message);
-        return false;
+export async function fetchSoundingFallback(lat, lng, model, targetTime = null) {
+    const file = _findFile(await _fetchFileList(), lat, lng, model);
+    if (!file) throw new Error(`Kein aktuelles Progtemp (${model}) im Umkreis von ${MAX_DISTANCE_KM} km`);
+
+    const sounding = await _fetchJson(`${SERVER_BASE_URL}/${file.name}`, 15000);
+    if (!Array.isArray(sounding) || !(sounding[0]?.levels?.length > 1)) throw new Error(`Ungültiges Progtemp-Format: ${file.name}`);
+
+    const times = sounding.map(step => Date.parse(_isoHour(step.valid_time) + 'Z'));
+    const target = targetTime ? Date.parse(_isoHour(targetTime) + 'Z') : Date.now();
+    if (!(target >= times[0] && target <= times[times.length - 1]) || times[times.length - 1] < Date.now() + MIN_REMAINING_MS) {
+        throw new Error(`Progtemp ${file.name} deckt den Zeitpunkt nicht ab`);
     }
-}
 
-/**
- * Ruft die beste verfügbare Sounding-Datei für den Standort ab und konvertiert
- * sie in ein Open-Meteo-kompatibles weatherData-Objekt.
- * Setzt AppState.customPressureLevels auf die 65 Sounding-Level.
- * @param {number} lat
- * @param {number} lng
- * @param {string|null} targetTime - ISO-Zeitstempel (für Modellauswahl)
- * @returns {Promise<object|null>}
- */
-export async function fetchSoundingData(lat, lng, targetTime) {
-    try {
-        const files = await _fetchFileList();
-        const locations = _extractLocations(files);
-        const locationKey = _findNearestLocation(lat, lng, locations);
-        if (!locationKey) throw new Error('Kein Progtemp-Standort im 20-km-Umkreis');
-
-        const bestFile = _selectBestFile(files, locationKey, targetTime);
-        if (!bestFile) throw new Error('Keine aktuelle Progtemp-Datei verfügbar');
-
-        const url = `${RAW_BASE_URL}/${bestFile.name}`;
-        const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
-        if (!response.ok) throw new Error(`HTTP ${response.status} beim Abrufen von ${bestFile.name}`);
-
-        const soundingFile = await response.json();
-        if (!Array.isArray(soundingFile) || soundingFile.length === 0) {
-            throw new Error('Ungültiges Sounding-Format');
-        }
-
-        const meta = soundingFile[0];
-        AppState.lastModelRun = `${meta.run_date.slice(0,4)}-${meta.run_date.slice(4,6)}-${meta.run_date.slice(6,8)} ${meta.run_hour}Z`;
-
-        // Die Sounding-Höhen gelten über Grund. Bezug ist die Geländehöhe am DIP (AppState.lastAltitude),
-        // dieselbe, die interpolateWeatherData als baseHeight bekommt. Nur wenn sie fehlt (Höhenabfrage
-        // gescheitert), wird sie aus dem Bodendruck geschätzt (ca. 8 m Fehler je hPa Abweichung von 1013,25).
-        if (!Number.isFinite(AppState.lastAltitude)) {
-            AppState.lastAltitude = Math.round(44330 * (1 - Math.pow(meta.surface_p_hPa / 1013.25, 0.1903)));
-            console.warn(`[soundingManager] Keine Geländehöhe am DIP, aus Bodendruck geschätzt: ${AppState.lastAltitude}m MSL`);
-        }
-        const terrainElevM = Math.round(AppState.lastAltitude);
-
-        console.log(`[soundingManager] Verwende ${bestFile.model} Sounding (${bestFile.name})`);
-
-        const [weatherData, surfaceData] = await Promise.all([
-            Promise.resolve(_convertToWeatherData(soundingFile, terrainElevM)),
-            _fetchOpenMeteoSurface(lat, lng, soundingFile, bestFile.model),
-        ]);
-
-        // OpenMeteo-Oberflächendiagnostik überschreibt Sounding-Bodenlevel:
-        // OpenMeteo ICON-D2 hat Grenzschichtparametrisierung (2m-Diagnose, Böenparametrisierung),
-        // das Sounding-Bodenlevel (~10–30 m AGL) kennt diese Korrekturen nicht.
-        if (surfaceData?.data) {
-            _applySurfaceData(weatherData, surfaceData.data, soundingFile.map(s => s.valid_time), surfaceData.model);
-        }
-
-        return weatherData;
-
-    } catch (e) {
-        console.error('[soundingManager] Fehler beim Laden des Progtemps:', e.message);
-        // Customlevels zurücksetzen, damit der Fallback auf STANDARD_PRESSURE_LEVELS greift
-        AppState.customPressureLevels = null;
-        throw e; // wird von fetchWeather abgefangen
+    // Die Sounding-Höhen gelten über Grund. Bezug ist die Geländehöhe am DIP. Sie wird hier selbst
+    // abgefragt: AppState.lastAltitude kann beim Laden noch zum vorigen DIP gehören.
+    const { dem90_m: siteDem, hsurf_m: modelGround } = sounding[0];
+    const siteElevation = siteDem ?? modelGround;
+    let dipElevation = await fetchDemElevation(lat, lng);
+    if (!Number.isFinite(dipElevation)) {
+        // Auch die Höhenserver sind weg: Am Progtemp-Ort selbst gilt dessen Höhe
+        if (file.distanceKm > SAME_SITE_KM || !Number.isFinite(siteElevation)) throw new Error('Geländehöhe am DIP unbekannt');
+        dipElevation = siteElevation;
+        setDemSubstitute(lat, lng, dipElevation);
     }
+    dipElevation = Math.round(dipElevation);
+    // Im Gebirge gilt ein Profil aus dem Nachbartal nicht für den DIP
+    if (file.distanceKm > SAME_SITE_KM && Number.isFinite(siteElevation)
+        && Math.abs(siteElevation - dipElevation) >= QFE_ACCURACY.TERRAIN_RUGGED_THRESHOLD_M) {
+        throw new Error(`Progtemp-Ort liegt ${Math.round(Math.abs(siteElevation - dipElevation))} m höher oder tiefer als der DIP`);
+    }
+
+    const surface = await _fetchOpenMeteoSurface(lat, lng, sounding, model);
+    const weatherData = _convertToWeatherData(sounding, dipElevation);
+    if (surface) _applySurfaceData(weatherData, surface);
+
+    AppState.lastModelRun = `${new Date(file.runTime).toISOString().replace('T', ' ').slice(0, 16)}Z`;
+    AppState.lastDataSource = 'sounding';
+    AppState.lastDataServer = { host: hostOf(SERVER_BASE_URL), fallback: true };
+    AppState.lastOrography = { modelM: modelGround ?? null, demM: dipElevation };
+    console.log(`[soundingManager] Progtemp ${file.name} (${file.distanceKm.toFixed(1)} km entfernt) als Ersatz geladen.`);
+    return weatherData;
 }
 
 // ===================================================================
-// Private Hilfsfunktionen – Dateiliste & Standort-Matching
+// Private Hilfsfunktionen – Dateiliste & Auswahl
 // ===================================================================
+
+/** "2026-12-30T03:00Z" -> "2026-12-30T03:00" (Open-Meteo-Schreibweise, immer UTC) */
+const _isoHour = (time) => time.slice(0, 16);
+
+async function _fetchJson(url, timeoutMs) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!response.ok) throw new Error(`HTTP ${response.status} beim Abrufen von ${url}`);
+    return response.json();
+}
 
 async function _fetchFileList() {
-    const now = Date.now();
-    if (_fileListCache && (now - _fileListCacheTime) < CACHE_TTL_MS) {
-        return _fileListCache;
-    }
-    const response = await fetch(INDEX_URL, { signal: AbortSignal.timeout(10000) });
-    if (!response.ok) throw new Error(`Server index.json: HTTP ${response.status}`);
-    const names = await response.json(); // Array von Dateinamen (Strings)
-    _fileListCache = names
-        .filter(n => n.startsWith('sounding_ICON-') && n.endsWith('.json'))
-        .map(n => ({ name: n }));
-    _fileListCacheTime = now;
+    if (_fileListCache && Date.now() - _fileListCacheTime < CACHE_TTL_MS) return _fileListCache;
+    const names = await _fetchJson(`${SERVER_BASE_URL}/index.json`, 8000);
+    _fileListCache = names.map(name => {
+        const m = name.match(FILE_PATTERN);
+        return m && {
+            name,
+            fileModel: m[1],
+            runTime: Date.UTC(m[2], m[3] - 1, m[4], m[5]),
+            lat: parseFloat(m[6]) * (m[7] === 'S' ? -1 : 1),
+            lng: parseFloat(m[8]) * (m[9] === 'W' ? -1 : 1),
+        };
+    }).filter(Boolean);
+    _fileListCacheTime = Date.now();
     return _fileListCache;
-}
-
-function _extractLocations(files) {
-    const seen = new Set();
-    for (const f of files) {
-        const m = f.name.match(/_(\d+\.\d+N_\d+\.\d+E)\.json$/);
-        if (m) seen.add(m[1]);
-    }
-    return Array.from(seen);
 }
 
 function _haversineKm(lat1, lng1, lat2, lng2) {
@@ -160,99 +142,53 @@ function _haversineKm(lat1, lng1, lat2, lng2) {
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function _findNearestLocation(lat, lng, locations) {
-    let bestKey = null;
-    let bestDist = Infinity;
-    for (const loc of locations) {
-        const m = loc.match(/^(\d+\.\d+)N_(\d+\.\d+)E$/);
-        if (!m) continue;
-        const dist = _haversineKm(lat, lng, parseFloat(m[1]), parseFloat(m[2]));
-        if (dist < bestDist) { bestDist = dist; bestKey = loc; }
-    }
-    return bestDist <= MAX_DISTANCE_KM ? bestKey : null;
-}
-
-/**
- * Wählt die beste Sounding-Datei für locationKey und targetTime.
- * Priorität: ICON-D2 > ICON-EU > ICON-GLOBAL; bei gleichem Modell neuester Run zuerst.
- * Gibt { name, model } zurück oder null wenn keine Datei gefunden.
- */
-function _selectBestFile(files, locationKey, targetTime) {
-    const relevant = files
-        .filter(f => f.name.includes(locationKey))
-        .map(f => {
-            const m = f.name.match(/sounding_(ICON-[\w]+)_(\d{8})_(\d{2})Z_/);
-            if (!m) return null;
-            const model = m[1]; // z.B. 'ICON-D2', 'ICON-EU', 'ICON-GLOBAL'
-            const y = m[2].slice(0, 4), mo = m[2].slice(4, 6), d = m[2].slice(6, 8);
-            const runTime = new Date(`${y}-${mo}-${d}T${m[3].padStart(2, '0')}:00:00Z`);
-            const priority = MODEL_PRIORITY.indexOf(model); // -1 für unbekannte Modelle → niedrigste Prio
-            return { name: f.name, model, runTime, priority: priority === -1 ? 999 : priority };
-        })
-        .filter(Boolean)
-        .sort((a, b) => a.priority - b.priority || b.runTime - a.runTime); // Prio aufsteigend, dann neuester Run
-
-    if (!relevant.length) return null;
-    if (!targetTime) return relevant[0];
-
-    const target = new Date(targetTime);
-
-    for (const r of relevant) {
-        // Jede Datei deckt step_h 0–24 ab → Zeitfenster [runTime, runTime + 24h]
-        const runEnd = new Date(r.runTime.getTime() + 24 * 3600 * 1000);
-        if (r.runTime <= target && target <= runEnd) return r;
-    }
-    return relevant[0]; // Fallback: höchste Priorität, neuester Run
+/** Jüngster Lauf des Modells im Umkreis, bei gleichem Lauf der nächste Ort. */
+function _findFile(files, lat, lng, model) {
+    const cfg = MODELS[model];
+    if (!cfg) return null;
+    return files
+        .filter(f => f.fileModel === cfg.fileModel && Date.now() - f.runTime <= cfg.maxAgeMs)
+        .map(f => ({ ...f, distanceKm: _haversineKm(lat, lng, f.lat, f.lng) }))
+        .filter(f => f.distanceKm <= MAX_DISTANCE_KM)
+        .sort((a, b) => b.runTime - a.runTime || a.distanceKm - b.distanceKm)[0] ?? null;
 }
 
 // ===================================================================
-// Private Hilfsfunktionen – OpenMeteo-Oberflächendaten
+// Private Hilfsfunktionen – Open-Meteo-Oberflächendaten
 // ===================================================================
 
+const SURFACE_FIELDS = ['surface_pressure', 'temperature_2m', 'relative_humidity_2m', 'wind_speed_10m',
+    'wind_direction_10m', 'wind_gusts_10m', 'weather_code'];
+
 /**
- * Ruft die 5 Oberflächendiagnostiken für den Sounding-Zeitraum von OpenMeteo ab.
- * Das Modell (icon_d2 / icon_eu / icon_global) wird aus dem Sounding-Modellnamen abgeleitet.
- * Gibt null zurück wenn der Request fehlschlägt, damit der Fallback (Sounding-Bodenlevel) greift.
+ * Bodenwerte des Modells am DIP von der öffentlichen Instanz (der ICON-Server ist ja ausgefallen).
+ * null, wenn auch sie nicht antwortet: Dann bleiben die Werte aus dem untersten Sounding-Level.
  */
-async function _fetchOpenMeteoSurface(lat, lng, soundingFile, soundingModel) {
+async function _fetchOpenMeteoSurface(lat, lng, sounding, model) {
     try {
-        const omModel = OPENMETEO_MODEL_MAP[soundingModel] ?? 'icon_d2';
-        const times = soundingFile.map(s => s.valid_time);
-        const startDate = times[0].slice(0, 10);
-        const endDate   = times[times.length - 1].slice(0, 10);
-        const params = 'temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m';
-        const url = `${OPENMETEO_FORECAST_URL}?latitude=${lat}&longitude=${lng}&hourly=${params}&models=${omModel}&start_date=${startDate}&end_date=${endDate}&wind_speed_unit=kmh`;
-
-        const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const json = await response.json();
-        return { data: json.hourly ?? null, model: omModel };
+        const start = sounding[0].valid_time.slice(0, 10);
+        const end = sounding[sounding.length - 1].valid_time.slice(0, 10);
+        const { data } = await fetchJsonFromServers([OM_PUBLIC],
+            `/v1/forecast?latitude=${lat}&longitude=${lng}&hourly=${SURFACE_FIELDS.join(',')}&models=${model}&start_date=${start}&end_date=${end}`,
+            { timeoutMs: 10000, validate: d => Array.isArray(d.hourly?.time) });
+        return data.hourly;
     } catch (e) {
-        console.warn(`[soundingManager] OpenMeteo-Oberflächendaten (${soundingModel}) nicht verfügbar, Fallback auf Sounding-Bodenlevel:`, e.message);
+        console.warn('[soundingManager] Open-Meteo-Bodenwerte nicht verfügbar, nutze das unterste Sounding-Level:', e.message);
         return null;
     }
 }
 
-/**
- * Überschreibt die 5 Oberflächenfelder in weatherData mit den OpenMeteo-Werten.
- * Matched per ISO-Zeitstempel; fehlt ein Zeitstempel in OpenMeteo bleibt der Sounding-Wert erhalten.
- */
-function _applySurfaceData(weatherData, surfaceData, soundingTimes, omModel) {
-    const omTimeIndex = new Map(surfaceData.time.map((t, i) => [t, i]));
-
-    for (let ti = 0; ti < soundingTimes.length; ti++) {
-        // Sounding-Zeitstempel können Sekunden enthalten (:00), OpenMeteo endet auf :00 — normalize
-        const key = soundingTimes[ti].slice(0, 16); // "YYYY-MM-DDTHH:MM"
-        const oi  = omTimeIndex.get(key) ?? omTimeIndex.get(soundingTimes[ti]);
-        if (oi === undefined) continue;
-
-        if (surfaceData.temperature_2m[oi]      != null) weatherData.temperature_2m[ti]       = surfaceData.temperature_2m[oi];
-        if (surfaceData.relative_humidity_2m[oi] != null) weatherData.relative_humidity_2m[ti] = surfaceData.relative_humidity_2m[oi];
-        if (surfaceData.wind_speed_10m[oi]       != null) weatherData.wind_speed_10m[ti]        = surfaceData.wind_speed_10m[oi];
-        if (surfaceData.wind_direction_10m[oi]   != null) weatherData.wind_direction_10m[ti]    = surfaceData.wind_direction_10m[oi];
-        if (surfaceData.wind_gusts_10m[oi]       != null) weatherData.wind_gusts_10m[ti]        = surfaceData.wind_gusts_10m[oi];
-    }
-    console.log(`[soundingManager] Oberflächendaten (T2m, RH2m, Wind10m, Böen) aus OpenMeteo ${omModel} übernommen.`);
+/** Übernimmt vorhandene Open-Meteo-Bodenwerte; fehlende Zeitpunkte/Werte behalten den Sounding-Wert. */
+function _applySurfaceData(weatherData, surface) {
+    const indexByTime = new Map(surface.time.map((t, i) => [t, i]));
+    weatherData.time.forEach((time, ti) => {
+        const oi = indexByTime.get(time);
+        if (oi === undefined) return;
+        SURFACE_FIELDS.forEach(field => {
+            const value = surface[field]?.[oi];
+            if (value != null) weatherData[field][ti] = value;
+        });
+    });
 }
 
 // ===================================================================
@@ -280,21 +216,21 @@ function _closestLevel(levels, targetP_hPa) {
 }
 
 /**
- * Konvertiert ein Sounding-JSON-Array (25 Zeitschritte × 65 Level) in ein
+ * Konvertiert ein Sounding-JSON-Array (Zeitschritte × Level, unterstes Level zuerst) in ein
  * Open-Meteo-kompatibles weatherData-Objekt.
  *
  * Druckstufenkeys werden aus dem ersten Zeitschritt abgeleitet (Integer-Rundung).
- * AppState.customPressureLevels wird gesetzt, damit interpolateWeatherData alle
- * 65 Level anstelle der 13 Standard-Druckstufen nutzt.
+ * AppState.customPressureLevels wird gesetzt, damit interpolateWeatherData alle Sounding-Level
+ * statt der 13 Standard-Druckstufen nutzt.
  *
  * @param {Array} soundingFile - Die geparste Sounding-JSON-Datei
  * @param {number} terrainElevM - Geländehöhe am DIP in Metern MSL
  */
-function _convertToWeatherData(soundingFile, terrainElevM = 0) {
+function _convertToWeatherData(soundingFile, terrainElevM) {
     const n = soundingFile.length;
 
     // levels sind absteigend nach level_idx sortiert (höchster Druck / niedrigste Höhe zuerst)
-    const refLevels = soundingFile[0].levels;
+    const refLevels = soundingFile[0].levels.filter(l => l.p_hPa >= TOP_PRESSURE_HPA);
     const refPressures = refLevels.map(l => l.p_hPa);
 
     // Integer-Rundung + Deduplikation (falls zwei Level auf denselben Wert runden)
@@ -311,14 +247,15 @@ function _convertToWeatherData(soundingFile, terrainElevM = 0) {
     AppState.customPressureLevels = pressureKeys; // absteigend nach Druck = aufsteigend nach Höhe entspricht dem Sounding-Sort
 
     const time                = new Array(n);
-    const surface_pressure    = new Array(n);
+    const surface_pressure    = new Array(n); // am DIP (QFE)
+    const surface_pressure_model = new Array(n); // am Modellgrund, passend zu den Leveln
     const temperature_2m      = new Array(n);
     const relative_humidity_2m = new Array(n);
     const wind_speed_10m      = new Array(n);
     const wind_direction_10m  = new Array(n);
     const wind_gusts_10m      = new Array(n);
-    const visibility          = new Array(n).fill(10000);
-    const weather_code        = new Array(n).fill(0);
+    const visibility          = new Array(n).fill(null); // nicht im Progtemp enthalten
+    const weather_code        = new Array(n).fill(null); // ggf. von Open-Meteo
     const cloud_cover_low     = new Array(n).fill(0);
     const cloud_cover_mid     = new Array(n).fill(0);
     const cloud_cover_high    = new Array(n).fill(0);
@@ -338,20 +275,23 @@ function _convertToWeatherData(soundingFile, terrainElevM = 0) {
         const step   = soundingFile[ti];
         const levels = step.levels;
 
-        time[ti]             = step.valid_time;
-        // surface_pressure wird auf pressureKeys[0] (≈ Bodenlevel-Druck) gedeckelt.
+        time[ti] = _isoHour(step.valid_time);
+        // surface_pressure_model wird auf pressureKeys[0] (≈ Bodenlevel-Druck) gedeckelt.
         // Wenn step.surface_p_hPa durch Float-Ungenauigkeit minimal > pressureKeys[0] wäre,
         // würde interpolateWeatherData einen Surface-Extrapolationsblock auslösen, der das
         // Höhenarray nicht-monoton macht und alle Windwerte auf Bodenniveau zieht.
-        surface_pressure[ti] = Math.min(step.surface_p_hPa, pressureKeys[0]);
+        surface_pressure_model[ti] = Math.min(step.surface_p_hPa, pressureKeys[0]);
+        // Barometrisch vom Modellgrund auf die Geländehöhe am DIP umgerechnet
+        const heightDiff = Number.isFinite(step.hsurf_m) ? terrainElevM - step.hsurf_m : 0;
+        surface_pressure[ti] = step.surface_p_hPa * Math.exp(-heightDiff / (29.27 * (levels[0].T_C + 273.15)));
 
         // Bodenwerte: niedrigstes Level (~10 m AGL)
         const sfc = levels[0];
         temperature_2m[ti]       = sfc.T_C;
         relative_humidity_2m[ti] = _rhFromTd(sfc.T_C, sfc.Td_C);
-        wind_speed_10m[ti]       = sfc.wspd_kn * CONVERSIONS.KNOTS_TO_KMH; // kn → km/h; wird durch OpenMeteo überschrieben
-        wind_direction_10m[ti]   = sfc.wdir_deg;                            // wird durch OpenMeteo überschrieben
-        wind_gusts_10m[ti]       = sfc.wspd_kn * CONVERSIONS.KNOTS_TO_KMH * 1.3; // Fallback-Näherung; wird durch OpenMeteo überschrieben
+        wind_speed_10m[ti]       = sfc.wspd_kn * CONVERSIONS.KNOTS_TO_KMH; // kn → km/h; möglichst von Open-Meteo ersetzt
+        wind_direction_10m[ti]   = sfc.wdir_deg;                            // möglichst von Open-Meteo ersetzt
+        wind_gusts_10m[ti]       = sfc.wspd_kn * CONVERSIONS.KNOTS_TO_KMH * 1.3; // Fallback-Näherung; möglichst von Open-Meteo ersetzt
 
         let ccLow = 0, ccMid = 0, ccHigh = 0;
 
@@ -388,6 +328,7 @@ function _convertToWeatherData(soundingFile, terrainElevM = 0) {
     return {
         time,
         surface_pressure,
+        surface_pressure_model,
         temperature_2m,
         relative_humidity_2m,
         wind_speed_10m,

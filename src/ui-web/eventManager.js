@@ -20,7 +20,6 @@ import { CANOPY_OPENING_BUFFER_METERS, CONVERSIONS } from '../core/constants.js'
 import { I18n } from '../core/i18n.js';
 import { metersToStoredHeight } from '../core/heightUnits.js';
 import { keepFloatingPopupAnchored, positionFloatingPopup } from '../core/floatingPopup.js';
-import { SOUNDING_MODEL_ID } from '../core/soundingManager.js';
 import { CUSTOM_PROFILE_MODEL_ID, decodeProfileBytes } from '../core/customProfileImport.js';
 import { setCustomProfile, clearCustomProfile, hasCustomProfile } from '../core/customProfileManager.js';
 import { openCustomProfileDialog } from '../core/customProfileDialog.js';
@@ -2053,7 +2052,7 @@ export function updateEnsembleModelUI(availableModels) {
     const submenu = document.getElementById('ensembleModelsSubmenu');
     if (!submenu) return;
     submenu.innerHTML = '';
-    availableModels.filter(m => m !== SOUNDING_MODEL_ID && m !== CUSTOM_PROFILE_MODEL_ID).forEach(model => {
+    availableModels.filter(m => m !== CUSTOM_PROFILE_MODEL_ID).forEach(model => {
         const li = document.createElement('li');
         const label = document.createElement('label');
         label.className = 'radio-label';

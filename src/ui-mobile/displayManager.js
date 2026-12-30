@@ -368,6 +368,8 @@ export function updateModelInfoPopup() {
     }
     if (AppState.lastDataSource === 'model-level') {
         titleContent += `\n${I18n.t('weather.data_source_model_level')}`;
+    } else if (AppState.lastDataSource === 'sounding') {
+        titleContent += `\n${I18n.t('weather.data_source_sounding')}`;
     } else if (AppState.lastDataSource === 'pressure-level') {
         titleContent += `\n${I18n.t('weather.data_source_pressure_level')}`;
     }
