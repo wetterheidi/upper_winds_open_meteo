@@ -380,6 +380,12 @@
         "offline_mode": "Offline Mode"
     },
     "map": {
+        "controls": {
+            "layers": "Layers",
+            "zoom_in": "Zoom in",
+            "zoom_out": "Zoom out",
+            "rotate": "Rotate map"
+        },
         "drag_to_move_track": "Drag to move Jump Run Track",
         "interaction_locked": "Interaction is locked. Please unlock to move points.",
         "terrain_warning": "WARNING: Ground clearance in this area may be less than {clearance}{unit}!",
@@ -469,6 +475,44 @@
         },
         "heading_up_active": "Heading Up active – select for North Up",
         "north_up_active": "North Up active – select for Heading Up"
+    },
+    "tooltips": {
+        "autoupdate": "Autoupdate",
+        "lower_limit": "Lower altitude for mean wind calculation",
+        "upper_limit": "Upper altitude for mean wind calculation",
+        "interp_step": "Select the altitude interval for weather data interpolation",
+        "canopy_speed": "Expert: 28 kt, Advanced: 22 kt, Student: 18 kt",
+        "descent_rate": "Expert: 8 m/s, Advanced: 5 m/s, Student: 4 m/s",
+        "opening_altitude": "Canopy open 200 m below opening altitude!",
+        "safety_height": "Reduces the calculated radius to account for a safety buffer.",
+        "merge_tracks": "Combine all elements into one single track. Useful for Garmin/Suunto watches.",
+        "altitude": "Altitude",
+        "speed": "Speed",
+        "descent_rate_value": "Descent Rate",
+        "clearance": "Clearance",
+        "terrain": "Terrain",
+        "jumper": "Jumper"
+    },
+    "briefing": {
+        "title": "Weather Briefing",
+        "location": "Location",
+        "model": "Model",
+        "model_run": "Model Run",
+        "forecast_day": "Forecast Day",
+        "surface_title": "Surface Data (Today)",
+        "date": "Date",
+        "time": "Time",
+        "wind_dir": "Wind Dir",
+        "wind": "Wind",
+        "visibility": "Visibility",
+        "weather": "Weather",
+        "clouds": "Clouds",
+        "temp": "Temp",
+        "upper_air_title": "Upper Air Data (Today, hourly, up to {limit} {unit} AGL)",
+        "dew": "Dew",
+        "dir": "Dir",
+        "speed": "Spd",
+        "humidity": "RH"
     },
     "adsb": {
         "tracking_stopped": "ADSB tracking stopped.",

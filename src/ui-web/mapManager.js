@@ -574,9 +574,9 @@ export function drawTerrainHeatmap(allPoints, requiredClearance) {
             weight: 1,
             pmIgnore: true
         }).bindTooltip(
-            `Clearance: ${Math.round(p.clearance)}m<br>` +
-            `Gelände: ${Math.round(p.groundElevation)}m MSL<br>` +
-            `Springer: ${Math.round(p.skydiverMslAltitude)}m MSL`,
+            `${I18n.t('tooltips.clearance')}: ${Math.round(p.clearance)}m<br>` +
+            `${I18n.t('tooltips.terrain')}: ${Math.round(p.groundElevation)}m MSL<br>` +
+            `${I18n.t('tooltips.jumper')}: ${Math.round(p.skydiverMslAltitude)}m MSL`,
             { sticky: true, className: 'cutaway-tooltip' }
         ).addTo(AppState.terrainWarningLayer);
     }
@@ -1235,6 +1235,13 @@ function _addStandardMapControls() {
     // Wetterradar-Optionen (RainViewer)
     // ============================================================
     _addRadarOptionsPanel();
+
+    I18n.translateTitles(AppState.map.getContainer(), {
+        '.leaflet-control-layers-toggle': 'map.controls.layers',
+        '.leaflet-control-zoom-in': 'map.controls.zoom_in',
+        '.leaflet-control-zoom-out': 'map.controls.zoom_out',
+        '.leaflet-control-rotate-toggle': 'map.controls.rotate',
+    });
 
     console.log('Standard map controls including Geoman have been added.');
 }

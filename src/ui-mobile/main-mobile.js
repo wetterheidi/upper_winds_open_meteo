@@ -811,11 +811,11 @@ async function exportComprehensiveReportAsHtml() {
     }
 
     let html = `<!DOCTYPE html>
-<html lang="en">
+<html lang="${I18n.getCurrentLanguage()}">
 <head>
     <meta charset="UTF-8">
 
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=3, user-scalable=yes">    <title>DZMaster Weather Briefing</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=3, user-scalable=yes">    <title>DZMaster ${I18n.t('briefing.title')}</title>
     <style>
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 10px; }
         .container { width: 100%; margin: 0 auto; padding: 0; }
@@ -866,28 +866,28 @@ async function exportComprehensiveReportAsHtml() {
 </head>
 <body>
 <div class="container">
-    <h1>DZMaster - Weather Briefing</h1>
+    <h1>DZMaster - ${I18n.t('briefing.title')}</h1>
     <div class="header-info">
-        <p><strong>Location:</strong> ${locationName}</p>
-        <p><strong>Model:</strong> ${model}</p>
-        <p><strong>Model Run:</strong> ${modelRun}</p>
-        <p><strong>Forecast Day:</strong> ${today}</p>
+        <p><strong>${I18n.t('briefing.location')}:</strong> ${locationName}</p>
+        <p><strong>${I18n.t('briefing.model')}:</strong> ${model}</p>
+        <p><strong>${I18n.t('briefing.model_run')}:</strong> ${modelRun}</p>
+        <p><strong>${I18n.t('briefing.forecast_day')}:</strong> ${today}</p>
     </div>
 
     <div class="section">
-        <h2>Surface Data (Today)</h2>
+        <h2>${I18n.t('briefing.surface_title')}</h2>
         <div class="table-wrapper">
         <table>
             <thead>
                 <tr>
-                    <th>Date</th>
-                    <th>Time (${timeZone})</th>
-                    <th>Wind Dir (°)</th>
-                    <th>Wind (${windUnit})</th>
-                    <th>Visibility (m)</th>
-                    <th>Weather</th>
-                    <th>Clouds</th>
-                    <th>Temp (${tempUnit})</th>
+                    <th>${I18n.t('briefing.date')}</th>
+                    <th>${I18n.t('briefing.time')} (${timeZone})</th>
+                    <th>${I18n.t('briefing.wind_dir')} (°)</th>
+                    <th>${I18n.t('briefing.wind')} (${windUnit})</th>
+                    <th>${I18n.t('briefing.visibility')} (m)</th>
+                    <th>${I18n.t('briefing.weather')}</th>
+                    <th>${I18n.t('briefing.clouds')}</th>
+                    <th>${I18n.t('briefing.temp')} (${tempUnit})</th>
                 </tr>
             </thead>
             <tbody>`;
@@ -924,7 +924,7 @@ async function exportComprehensiveReportAsHtml() {
     html += `</tbody></table></div></div>`; // Die Tabelle wird im Wrapper geschlossen
 
     html += `<div class="section">
-                <h2>Upper Air Data (Today, hourly, up to ${upperAirLimit}${heightUnit} AGL)</h2>`;
+                <h2>${I18n.t('briefing.upper_air_title', { limit: upperAirLimit, unit: heightUnit })}</h2>`;
 
     for (const i of todayIndices) {
         const displayTime = await Utils.getDisplayTime(time[i], lat, lng, 'Z');
@@ -933,14 +933,14 @@ async function exportComprehensiveReportAsHtml() {
                  <table>
                     <thead>
                         <tr>
-                            <th>h(${heightUnit} AGL)</th>
-                            <th>p(hPa)</th>
-                            <th>T(${tempUnit})</th>
-                            <th>Dew(${tempUnit})</th>
-                            <th>Dir(°)</th>
-                            <th>Spd(${windUnit})</th>
-                            <th>RH(%)</th>
-                            <th>Clouds(%)</th>
+                            <th>h (${heightUnit} AGL)</th>
+                            <th>p (hPa)</th>
+                            <th>T (${tempUnit})</th>
+                            <th>${I18n.t('briefing.dew')} (${tempUnit})</th>
+                            <th>${I18n.t('briefing.dir')} (°)</th>
+                            <th>${I18n.t('briefing.speed')} (${windUnit})</th>
+                            <th>${I18n.t('briefing.humidity')} (%)</th>
+                            <th>${I18n.t('briefing.clouds')} (%)</th>
                         </tr>
                     </thead>
                     <tbody>`;

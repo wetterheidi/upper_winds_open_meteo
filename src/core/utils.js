@@ -1754,11 +1754,11 @@ export class Utils {
         if (currentCoordFormat === 'MGRS') {
             tooltipContent = `MGRS: ${coords.lat}`;
         } else if (currentCoordFormat === 'DMS') {
-            tooltipContent = `Lat: ${formatDMS(Utils.decimalToDms(point.lat, true))}<br>Lng: ${formatDMS(Utils.decimalToDms(point.lng, false))}`;
+            tooltipContent = `${I18n.t('map.lat')}: ${formatDMS(Utils.decimalToDms(point.lat, true))}<br>${I18n.t('map.lng')}: ${formatDMS(Utils.decimalToDms(point.lng, false))}`;
         } else if (currentCoordFormat === 'DDM') {
-            tooltipContent = `Lat: ${formatDDM(Utils.decimalToDecimalMinutes(point.lat, true))}<br>Lng: ${formatDDM(Utils.decimalToDecimalMinutes(point.lng, false))}`;
+            tooltipContent = `${I18n.t('map.lat')}: ${formatDDM(Utils.decimalToDecimalMinutes(point.lat, true))}<br>${I18n.t('map.lng')}: ${formatDDM(Utils.decimalToDecimalMinutes(point.lng, false))}`;
         } else {
-            tooltipContent = `Lat: ${point.lat.toFixed(5)}<br>Lng: ${point.lng.toFixed(5)}`;
+            tooltipContent = `${I18n.t('map.lat')}: ${point.lat.toFixed(5)}<br>${I18n.t('map.lng')}: ${point.lng.toFixed(5)}`;
         }
 
 
@@ -1769,9 +1769,9 @@ export class Utils {
             const effectiveHeightUnit = heightUnit || 'm';
             aglHeight = Utils.convertHeight(aglHeight, effectiveHeightUnit);
             aglHeight = Math.round(aglHeight);
-            tooltipContent += `<br>Altitude: ${aglHeight} ${effectiveHeightUnit} AGL`;
+            tooltipContent += `<br>${I18n.t('tooltips.altitude')}: ${aglHeight} ${effectiveHeightUnit} AGL`;
         } else {
-            tooltipContent += `<br>Altitude: N/A`;
+            tooltipContent += `<br>${I18n.t('tooltips.altitude')}: N/A`;
         }
 
         let speed = 'N/A';
@@ -1787,8 +1787,8 @@ export class Utils {
                 descentRate = (eleDiff / timeDiff).toFixed(1);
             }
         }
-        tooltipContent += `<br>Speed: ${speed} ${windUnit}`;
-        tooltipContent += `<br>Descent Rate: ${descentRate} m/s`;
+        tooltipContent += `<br>${I18n.t('tooltips.speed')}: ${speed} ${windUnit}`;
+        tooltipContent += `<br>${I18n.t('tooltips.descent_rate_value')}: ${descentRate} m/s`;
         return tooltipContent;
     }
 

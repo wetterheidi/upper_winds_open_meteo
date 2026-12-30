@@ -127,8 +127,23 @@ export const I18n = {
     },
 
     /**
+     * Übersetzt Tooltips von Elementen, die eine Bibliothek erzeugt (z.B. Leaflet-Knöpfe).
+     * Ein späterer Sprachwechsel läuft über updateDom.
+     * @param {Element} container
+     * @param {Object<string, string>} keysBySelector - CSS-Selektor -> Übersetzungs-Schlüssel
+     */
+    translateTitles(container, keysBySelector) {
+        for (const [selector, key] of Object.entries(keysBySelector)) {
+            container.querySelectorAll(selector).forEach(el => {
+                el.setAttribute('data-i18n-title', key);
+                el.title = this.t(key);
+            });
+        }
+    },
+
+    /**
      * Scannt das gesamte Dokument nach Elementen mit 'data-i18n' Attribut
-     * und ersetzt deren Inhalt durch die passende Übersetzung.
+     * und ersetzt deren Inhalt durch die passende Übersetzung; 'data-i18n-title' übersetzt den Tooltip.
      */
     updateDom() {
         const elements = document.querySelectorAll('[data-i18n]');
@@ -144,6 +159,12 @@ export const I18n = {
                     el.textContent = translation;
                 }
             }
+        });
+        // Tooltips (title-Attribut) unabhängig vom sichtbaren Text
+        document.querySelectorAll('[data-i18n-title]').forEach(el => {
+            const key = el.getAttribute('data-i18n-title');
+            const translation = this.t(key);
+            if (translation !== key) el.title = translation;
         });
         console.log(`DOM updated with language: ${currentLang}`);
     },

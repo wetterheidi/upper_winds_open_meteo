@@ -42,7 +42,7 @@
                     <div class="time-row">
                         <span id="selectedTime" data-i18n="common.selected_time">Selected Time: </span>
                         <div id="autoupdateToggle">
-                            <label for="autoupdateCheckbox" title="Autoupdate">⟳</label>
+                            <label for="autoupdateCheckbox" title="Autoupdate" data-i18n-title="tooltips.autoupdate">⟳</label>
                             <input type="checkbox" id="autoupdateCheckbox">
                         </div>
                     </div>
@@ -52,7 +52,7 @@
                         <div id="slider-labels"></div>
                     </div>
                     <div id="model-row">
-                        <label id="modelLabel" for="modelSelect" title="Model Run"
+                        <label id="modelLabel" for="modelSelect" title="Model Run" data-i18n-title="weather.model_run"
                             data-i18n="common.forecast_model">Forecast Model:</label>
                         <select id="modelSelect">
                             <option value="icon_global" selected>ICON GLOBAL</option>
@@ -83,15 +83,15 @@
                     <span class="icon">🪂</span>
                     <span class="label" data-i18n="panels.planner">Planner</span>
                 </div>
-                <div class="sidebar-icon" data-panel-id="panel-jumpmaster" title="Jump Master">
+                <div class="sidebar-icon" data-panel-id="panel-jumpmaster" title="Jump Master" data-i18n-title="panels.jumpmaster">
                     <span class="icon">✈️</span>
                     <span class="label" data-i18n="panels.jumpmaster">Jumpmaster</span>
                 </div>
-                <div class="sidebar-icon" data-panel-id="panel-search" title="Search">
+                <div class="sidebar-icon" data-panel-id="panel-search" title="Search" data-i18n-title="panels.search">
                     <span class="icon">🔍</span>
                     <span class="label" data-i18n="panels.search">Search</span>
                 </div>
-                <div class="sidebar-icon" data-panel-id="panel-settings" title="Settings">
+                <div class="sidebar-icon" data-panel-id="panel-settings" title="Settings" data-i18n-title="panels.settings">
                     <span class="icon">⚙️</span>
                     <span class="label" data-i18n="panels.settings">Settings</span>
                 </div>
@@ -103,18 +103,18 @@
 
                     <div id="bottom-container">
                         <div id="meanWindControls">
-                            <label for="lowerLimit" title="Lower altitude for mean wind calculation"
+                            <label for="lowerLimit" title="Lower altitude for mean wind calculation" data-i18n-title="tooltips.lower_limit"
                                 data-i18n="weather.lower_limit">Lower Limit
                                 (m):</label>
                             <input type="number" id="lowerLimit" min="0" step="100" value="0">
-                            <label for="upperLimit" title="Upper altitude for mean wind calculation"
+                            <label for="upperLimit" title="Upper altitude for mean wind calculation" data-i18n-title="tooltips.upper_limit"
                                 data-i18n="weather.upper_limit">Upper Limit
                                 (m):</label>
                             <input type="number" id="upperLimit" min="0" step="100" value="3000">
                             <div id="meanWindResult"></div>
                         </div>
                         <div id="controls-row">
-                            <label for="interpStep" title="Select the altitude interval for weather data interpolation"
+                            <label for="interpStep" title="Select the altitude interval for weather data interpolation" data-i18n-title="tooltips.interp_step"
                                 data-i18n="weather.step">Step:</label>
                             <select id="interpStep" aria-label="Interpolation step interval">
                                 <option value="100">100</option>
@@ -229,13 +229,13 @@
                                     </label>
                                 </li>
                                 <li>
-                                    <label class="radio-label" title="Expert: 28 kt, Advanced: 22 kt, Student: 18 kt">
+                                    <label class="radio-label" title="Expert: 28 kt, Advanced: 22 kt, Student: 18 kt" data-i18n-title="tooltips.canopy_speed">
                                         <span data-i18n="planner.canopy_speed">Canopy Speed (kt):</span>
                                         <input type="number" id="canopySpeed" min="5" max="50" step="1" value="20">
                                     </label>
                                 </li>
                                 <li>
-                                    <label class="radio-label" title="Expert: 8 m/s, Advanced: 5 m/s, Student: 4 m/s">
+                                    <label class="radio-label" title="Expert: 8 m/s, Advanced: 5 m/s, Student: 4 m/s" data-i18n-title="tooltips.descent_rate">
                                         <span data-i18n="planner.descent_rate">Descent Rate (m/s):</span>
                                         <input type="number" id="descentRate" min="1" max="10" step="0.1" value="3.5">
                                     </label>
@@ -259,7 +259,7 @@
                                 </li>
                                 <li>
                                     <label class="radio-label" id="labelOpeningAltitude"
-                                        title="Canopy open 200 m below opening altitude!">
+                                        title="Canopy open 200 m below opening altitude!" data-i18n-title="tooltips.opening_altitude">
                                         <span data-i18n="planner.opening_altitude">Opening Altitude (m AGL):</span>
                                         <input type="number" id="openingAltitude" min="500" max="10000" step="100"
                                             value="1200">
@@ -267,7 +267,7 @@
                                 </li>
                                 <li>
                                     <label class="radio-label" id="labelSafetyHeight"
-                                        title="Reduces the calculated radius to account for a safety buffer.">
+                                        title="Reduces the calculated radius to account for a safety buffer." data-i18n-title="tooltips.safety_height">
                                         <span data-i18n="planner.safety_height">Safety Height (m):</span>
                                         <input type="number" id="safetyHeight" min="0" max="600" step="10" value="0">
                                     </label>
@@ -716,7 +716,7 @@
                             <div
                                 style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-color, #444);">
                                 <label class="radio-label"
-                                    title="Combine all elements into one single track. Useful for Garmin/Suunto watches.">
+                                    title="Combine all elements into one single track. Useful for Garmin/Suunto watches." data-i18n-title="tooltips.merge_tracks">
                                     <input type="checkbox" id="mergeTracksCheckbox"> <span
                                         data-i18n="settings.merge_tracks">Merge for Devices (Single Color)</span>
                                 </label>

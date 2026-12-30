@@ -27,8 +27,17 @@ describe('Übersetzungen', () => {
         const known = new Set(en);
         const files = ['src/core', 'src/ui-web', 'src/ui-mobile'].flatMap(dir => readdirSync(resolve(root, dir))
             .filter(f => /\.(js|html)$/.test(f) && !f.includes('.test.')).map(f => `${dir}/${f}`));
-        const missing = files.flatMap(file => [...read(file).matchAll(/I18n\.t\(\s*'([^']+)'\s*[,)]|data-i18n="([^"]+)"/g)]
+        const missing = files.flatMap(file => [...read(file).matchAll(/I18n\.t\(\s*'([^']+)'\s*[,)]|data-i18n(?:-title)?="([^"]+)"/g)]
             .map(m => m[1] ?? m[2]).filter(key => !known.has(key)).map(key => `${file}: ${key}`));
+        expect(missing).toEqual([]);
+    });
+
+    it('sind für jeden Tooltip in den HTML-Seiten vorgesehen', () => {
+        // Wetter und Planer: Tooltip setzt updateLockStatesUI (gesperrt/entsperrt)
+        const setInCode = ['Weather', 'Planner'];
+        const missing = ['src/ui-web/index.html', 'src/ui-mobile/index.html'].flatMap(file =>
+            [...read(file).matchAll(/\stitle="([^"]*)"(?!\s*data-i18n-title=)/g)]
+                .map(m => m[1]).filter(title => !setInCode.includes(title)).map(title => `${file}: ${title}`));
         expect(missing).toEqual([]);
     });
 });
