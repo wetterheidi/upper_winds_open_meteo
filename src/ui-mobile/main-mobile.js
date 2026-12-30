@@ -223,6 +223,25 @@ function setButtonText(button, key) {
     button.textContent = I18n.t(key);
 }
 
+/** Stellt die beiden Aufzeichnungs-Buttons passend zum Zustand (bereit, scharf, Aufzeichnung läuft) dar. */
+function updateRecordingButtons() {
+    const { isArmed, isAutoRecording, isManualRecording } = AppState;
+    const armButton = document.getElementById('arm-recording-button');
+    if (armButton) {
+        setButtonText(armButton, isAutoRecording ? 'dashboard.recording' : isArmed ? 'dashboard.armed' : 'dashboard.arm_recording');
+        armButton.classList.toggle('recording', isAutoRecording);
+        armButton.classList.toggle('armed', isArmed && !isAutoRecording);
+        armButton.disabled = isAutoRecording;
+    }
+    const manualButton = document.getElementById('manual-recording-button');
+    if (manualButton) {
+        const isRecording = isAutoRecording || isManualRecording;
+        setButtonText(manualButton, isRecording ? 'tracking.btn_stop_recording' : 'dashboard.start_recording');
+        manualButton.classList.toggle('recording', isRecording);
+        manualButton.disabled = isArmed && !isRecording; // gesperrt, solange nur "scharf"
+    }
+}
+
 function updateLockStatesUI() {
     // Update Planner Tab Button
     const plannerTab = document.querySelector('.tab-button[data-panel="planner"]');
@@ -2425,46 +2444,12 @@ function setupAppEventListeners() {
         }
     });
 
-    document.addEventListener('sensor:armed', () => {
-        const armButton = document.getElementById('arm-recording-button');
-        const manualButton = document.getElementById('manual-recording-button');
-        if (armButton) {
-            setButtonText(armButton, 'dashboard.armed');
-            armButton.classList.add('armed');
-            armButton.classList.remove('recording');
-        }
-        if (manualButton) {
-            manualButton.disabled = true; // Manuellen Button sperren, wenn "scharf"
-        }
-    });
-
-    document.addEventListener('sensor:disarmed', () => {
-        const armButton = document.getElementById('arm-recording-button');
-        const manualButton = document.getElementById('manual-recording-button');
-        if (armButton) {
-            setButtonText(armButton, 'dashboard.arm_recording');
-            armButton.classList.remove('armed', 'recording');
-        }
-        if (manualButton) {
-            manualButton.disabled = false; // Manuellen Button wieder freigeben
-        }
-    });
+    ['sensor:armed', 'sensor:disarmed', 'recording:changed'].forEach(name => document.addEventListener(name, updateRecordingButtons));
 
     document.addEventListener('sensor:freefall_detected', () => {
-        // Nur starten, wenn das System "scharf" ist und nicht bereits aufzeichnet
-        if (AppState.isArmed && !AppState.isAutoRecording) {
+        // Eine bereits laufende (manuelle) Aufzeichnung läuft einfach weiter
+        if (AppState.isArmed && liveTrackingManager.startRecording('auto')) {
             console.log("Freefall detected, starting automatic recording...");
-            AppState.isAutoRecording = true;
-            AppState.recordedTrackPoints = []; // Startet eine saubere Aufzeichnung
-
-            liveTrackingManager.startPositionTracking(); // Stellt sicher, dass das GPS-Tracking läuft
-
-            // Aktualisiert den Button-Text und die Optik
-            const armButton = document.getElementById('arm-recording-button');
-            if (armButton) {
-                setButtonText(armButton, 'dashboard.recording');
-                armButton.classList.add('recording');
-            }
             Utils.handleMessage(I18n.t('tracking.freefall_detected')); // Informiert den Nutzer, dass die Aufzeichnung gestartet wurde
         }
     });
@@ -2476,21 +2461,11 @@ function setupAppEventListeners() {
     });
 
     document.addEventListener('sensor:disarmed', () => {
-        // ... bestehender Code
-        mapManager.clearRecordedTrack(); // Linie entfernen
+        // Linie entfernen, außer es wird gerade aufgezeichnet
+        if (!AppState.isAutoRecording && !AppState.isManualRecording) mapManager.clearRecordedTrack();
     });
 
-    document.addEventListener('sensor:landing_detected', () => {
-        trackManager.saveRecordedTrack();
-        AppState.isAutoRecording = false;
-
-        // Button-Zustände zurücksetzen
-        const manualButton = document.getElementById('manual-recording-button');
-        if (manualButton) {
-            setButtonText(manualButton, 'dashboard.start_recording');
-            manualButton.classList.remove('recording');
-        }
-    });
+    document.addEventListener('sensor:landing_detected', () => liveTrackingManager.stopRecording());
 
     document.addEventListener('ui:recalculateAlerts', () => {
         console.log('[Main] Received ui:recalculateAlerts event.');        if (AppState.weatherData) {

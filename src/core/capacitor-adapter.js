@@ -6,9 +6,12 @@
 import { Geolocation } from '@capacitor/geolocation';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Browser } from '@capacitor/browser';
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { BackgroundGeolocation } from '@capacitor-community/background-geolocation';
+
+// Eigenes Android-Plugin (TrackingWakeLockPlugin.java)
+const TrackingWakeLock = registerPlugin('TrackingWakeLock');
 
 const DEVICE_READY_FALLBACK_MS = 2000;
 
@@ -55,6 +58,7 @@ async function loadModules() {
                 Browser,
                 Capacitor,
                 CapacitorHttp,
+                TrackingWakeLock,
                 App,
                 BackgroundGeolocation,
                 isNative: true,

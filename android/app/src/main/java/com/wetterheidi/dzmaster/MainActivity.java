@@ -27,6 +27,7 @@ public class MainActivity extends BridgeActivity {
 
     private PowerManager.WakeLock wakeLock;
     private boolean isBackground = false;
+    private boolean isTrackingActive = false; // gesetzt von TrackingWakeLockPlugin
 
     // GPS-Pufferdatei: geschrieben von Java wenn JS eingefroren, gelesen von JS beim Aufwachen.
     private static final String GPS_BUFFER_FILE = "gps_buffer.jsonl";
@@ -35,6 +36,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(TrackingWakeLockPlugin.class); // muss vor super.onCreate() stehen
         super.onCreate(savedInstanceState);
 
         // WebView-Renderer auf höchste Priorität halten, auch im Hintergrund.
@@ -117,8 +119,8 @@ public class MainActivity extends BridgeActivity {
 
     /**
      * Verhindert, dass Capacitor den JavaScript-Thread durch webView.pauseTimers()
-     * einfriert. Setzt das isBackground-Flag und acquiriert einen PARTIAL_WAKE_LOCK,
-     * damit die CPU wach bleibt.
+     * einfriert. Setzt das isBackground-Flag; läuft Live-Tracking, hält ein
+     * PARTIAL_WAKE_LOCK die CPU wach.
      */
     @Override
     public void onPause() {
@@ -126,20 +128,41 @@ public class MainActivity extends BridgeActivity {
         getBridge().getWebView().resumeTimers();
         isBackground = true;
 
-        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        if (wakeLock == null) {
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DZMaster::TrackingWakeLock");
-        }
-        if (!wakeLock.isHeld()) {
-            wakeLock.acquire(4 * 60 * 60 * 1000L); // max. 4 Stunden
-        }
+        updateWakeLock();
     }
 
     @Override
     public void onResume() {
         super.onResume();
         isBackground = false;
-        if (wakeLock != null && wakeLock.isHeld()) {
+        updateWakeLock();
+    }
+
+    @Override
+    public void onDestroy() {
+        isTrackingActive = false;
+        updateWakeLock();
+        super.onDestroy();
+    }
+
+    /** Wird vom TrackingWakeLockPlugin beim Starten und Stoppen des Live-Trackings aufgerufen. */
+    void setTrackingActive(boolean active) {
+        isTrackingActive = active;
+        updateWakeLock();
+    }
+
+    /** Hält die CPU nur wach, solange die App im Hintergrund ist und Live-Tracking läuft. */
+    private void updateWakeLock() {
+        boolean needed = isBackground && isTrackingActive;
+        if (wakeLock == null) {
+            if (!needed) return;
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DZMaster::TrackingWakeLock");
+            wakeLock.setReferenceCounted(false);
+        }
+        if (needed && !wakeLock.isHeld()) {
+            wakeLock.acquire(4 * 60 * 60 * 1000L); // max. 4 Stunden
+        } else if (!needed && wakeLock.isHeld()) {
             wakeLock.release();
         }
     }

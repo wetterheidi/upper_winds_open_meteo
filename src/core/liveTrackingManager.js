@@ -15,186 +15,249 @@ import { showDisclosureModal } from '../ui-mobile/ui.js';
 import { Settings } from './settings.js';
 import { I18n } from './i18n.js';
 
-let isTrackingInitializing = false;
-let trackingInitPromise = null;
+/**
+ * Kennung des laufenden bzw. gerade startenden Trackings. Jeder Start und jeder Stopp zählt sie
+ * hoch; ein Start, der inzwischen gestoppt wurde, erkennt daran, dass er seinen Watcher wieder
+ * entfernen muss.
+ */
+let trackingId = 0;
+/** Promise des gerade laufenden Startvorgangs (Berechtigungen, Hinweisdialog, Watcher) oder null. */
+let startPromise = null;
 
 let gpsBufferAppStateListener = null;
 
 /**
  * Startet die kontinuierliche Abfrage der GPS-Position des Geräts.
- * Verwendet das Capacitor Geolocation-Plugin für native Plattformen und navigator.geolocation als Fallback für Web.
+ * Verwendet das BackgroundGeolocation-Plugin für native Plattformen und navigator.geolocation als Fallback für Web.
+ * Läuft das Tracking bereits oder startet es gerade, passiert nichts weiter.
  * Löst ein 'tracking:started'-Event aus, um andere Teile der Anwendung zu informieren.
- * @returns {void}
+ * @returns {Promise<void>} Erfüllt, sobald der Startvorgang abgeschlossen (oder abgebrochen) ist.
  */
-export async function startPositionTracking() {
-    if (AppState.watchId !== null || isTrackingInitializing) return;
-    isTrackingInitializing = true;
-    if (!trackingInitPromise) {
-        trackingInitPromise = (async () => {
-            console.log("[LiveTrackingManager] Attempting to start position tracking...");
-
-            const hasAcknowledged = localStorage.getItem('hasAcknowledgedLocationDisclosure');
-
-            const proceedWithTracking = async () => {
-                const { Geolocation, isNative } = await getCapacitor();
-                console.log("[LiveTrackingManager] Platform:", isNative ? window.Capacitor.getPlatform() : 'Web', "IsNative:", isNative);
-
-                if (isNative && Geolocation) {
-                    try {
-                        const permissions = await checkAndRequestPermissions();
-                        console.log("[LiveTrackingManager] Permissions result:", permissions);
-                        if (!permissions) {
-                            console.warn("[LiveTrackingManager] Permissions not granted, stopping tracking.");
-                            return;
-                        }
-
-                        // Starte Background-Tracking — läuft auch bei gesperrtem/ausgeschaltetem Display.
-                        // Auf Android wird ein Foreground-Service gestartet, auf iOS die Background-Location-API genutzt.
-                        const { BackgroundGeolocation } = await getCapacitor();
-                        const watchId = await BackgroundGeolocation.addWatcher(
-                            {
-                                backgroundMessage: I18n.t('tracking.background_message'),
-                                backgroundTitle: I18n.t('tracking.background_title'),
-                                requestPermissions: true, // Plugin fragt iOS nach „Immer erlauben" für Background-Tracking
-                                stale: false,
-                                distanceFilter: 0
-                            },
-                            (location, error) => {
-                                if (error) {
-                                    console.error("[LiveTrackingManager] BackgroundGeolocation error:", error);
-                                    if (error.code === 'NOT_AUTHORIZED') {
-                                        Utils.handleError(I18n.t('tracking.error_gps_denied'));
-                                    } else {
-                                        Utils.handleError(I18n.t('tracking.error_geolocation', { message: error.code || 'Unknown' }));
-                                    }
-                                    stopPositionTracking();
-                                    return;
-                                }
-                                if (location) {
-                                    console.log("[LiveTrackingManager] Received position:", location);
-                                    // Normalisiere auf das Standard-GeolocationPosition-Format (position.coords.*)
-                                    const normalizedPosition = {
-                                        coords: {
-                                            latitude: location.latitude,
-                                            longitude: location.longitude,
-                                            accuracy: location.accuracy,
-                                            altitude: location.altitude,
-                                            altitudeAccuracy: location.altitudeAccuracy,
-                                            heading: location.bearing,
-                                            speed: location.speed
-                                        },
-                                        timestamp: location.time
-                                    };
-                                    debouncedPositionUpdate(normalizedPosition);
-                                }
-                            }
-                        );
-                        AppState.watchId = watchId;
-                        console.log("[LiveTrackingManager] BackgroundGeolocation watcher started:", watchId);
-
-                        // GPS-Puffer: beim Aufwachen aus dem Hintergrund fehlende Punkte nachladen.
-                        const { App } = await import('@capacitor/app');
-                        gpsBufferAppStateListener = await App.addListener('appStateChange', async (state) => {
-                            if (state.isActive) await processGPSBuffer();
-                        });
-                        await processGPSBuffer(); // Eventuell noch Puffer von vorherigen Sessions
-
-                        document.dispatchEvent(new CustomEvent('tracking:started'));
-                    } catch (error) {
-                        console.error("[LiveTrackingManager] Failed to start native tracking:", error);
-                        Utils.handleError(I18n.t('tracking.error_start_failed', { message: error.message || 'Unknown' }));
-                        stopPositionTracking();
-                    }
-                } else {
-                    console.log("[LiveTrackingManager] Using navigator.geolocation for tracking (Web).");
-                    if (!navigator.geolocation) {
-                        Utils.handleError(I18n.t('tracking.error_not_supported'));
-                        document.dispatchEvent(new CustomEvent('tracking:stopped'));
-                        return;
-                    }
-                    AppState.watchId = navigator.geolocation.watchPosition(
-                        (position) => {
-                            console.log("[LiveTrackingManager] Web position:", position.coords);
-                            debouncedPositionUpdate(position);
-                        },
-                        (error) => {
-                            console.error("[LiveTrackingManager] Web Geolocation error:", error);
-                            Utils.handleError(I18n.t('tracking.error_geolocation', { message: error.message || 'Unknown' }));
-                            stopPositionTracking();
-                        },
-                        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
-                    );
-                    console.log("[LiveTrackingManager] Web Geolocation watcher started:", AppState.watchId);
-                    document.dispatchEvent(new CustomEvent('tracking:started'));
-                }
-            };
-
-            if (!hasAcknowledged) {
-                showDisclosureModal({
-                    title: I18n.t('tracking.disclosure_title'),
-                    message: I18n.t('tracking.disclosure_message'),
-                    onConfirm: () => {
-                        localStorage.setItem('hasAcknowledgedLocationDisclosure', 'true');
-                        proceedWithTracking();
-                    },
-                    onCancel: () => {
-                        const trackCheckbox = document.getElementById('trackPositionCheckbox');
-                        if (trackCheckbox) trackCheckbox.checked = false;
-                        Settings.state.userSettings.trackPosition = false;
-                        Settings.save();
-                        Utils.handleMessage(I18n.t('tracking.access_canceled'));
-                    }
-                });
-            } else {
-                proceedWithTracking();
-            }
-            isTrackingInitializing = false;
-            trackingInitPromise = null;
-        })();
+export function startPositionTracking() {
+    if (AppState.watchId !== null) return Promise.resolve();
+    if (!startPromise) {
+        const id = ++trackingId;
+        const promise = _startTracking(() => id === trackingId).finally(() => {
+            if (startPromise === promise) startPromise = null;
+        });
+        startPromise = promise;
     }
-    await trackingInitPromise;
+    return startPromise;
 }
 
 /**
- * Schaltet die manuelle Aufzeichnung eines Tracks ein oder aus.
+ * Zeigt beim ersten Mal den Hinweis zur Standortnutzung.
+ * @returns {Promise<boolean>} true, wenn der Nutzer zugestimmt hat.
+ * @private
  */
-export function toggleManualRecording() {
-    const manualButton = document.getElementById('manual-recording-button');
-
-    if (AppState.isManualRecording) {
-        AppState.isManualRecording = false;
-        if (manualButton) {
-            manualButton.setAttribute('data-i18n', 'tracking.btn_start_recording'); // für Sprachwechsel
-            manualButton.textContent = I18n.t('tracking.btn_start_recording');
-            manualButton.classList.remove('recording');
+function _confirmDisclosure() {
+    if (localStorage.getItem('hasAcknowledgedLocationDisclosure')) return Promise.resolve(true);
+    return new Promise((resolve) => showDisclosureModal({
+        title: I18n.t('tracking.disclosure_title'),
+        message: I18n.t('tracking.disclosure_message'),
+        onConfirm: () => {
+            localStorage.setItem('hasAcknowledgedLocationDisclosure', 'true');
+            resolve(true);
+        },
+        onCancel: () => {
+            const trackCheckbox = document.getElementById('trackPositionCheckbox');
+            if (trackCheckbox) trackCheckbox.checked = false;
+            Settings.state.userSettings.trackPosition = false;
+            Settings.save();
+            Utils.handleMessage(I18n.t('tracking.access_canceled'));
+            resolve(false);
         }
-        Utils.handleMessage(I18n.t('tracking.recording_stopped'));
+    }));
+}
 
-        if (AppState.recordedTrackPoints.length > 1) {
-            saveRecordedTrack();
-        } else {
-            AppState.recordedTrackPoints = [];
-        }
+/**
+ * @param {function(): boolean} isCurrent - false, sobald dieser Start durch einen Stopp überholt ist.
+ * @private
+ */
+async function _startTracking(isCurrent) {
+    if (!await _confirmDisclosure() || !isCurrent()) return;
+    const { Geolocation, BackgroundGeolocation, isNative } = await getCapacitor();
+    if (!isCurrent()) return;
 
-        if (!Settings.state.userSettings.trackPosition) {
+    if (isNative && Geolocation) {
+        try {
+            if (!await checkAndRequestPermissions()) {
+                console.warn("[LiveTrackingManager] Permissions not granted, stopping tracking.");
+                return;
+            }
+            if (!isCurrent()) return;
+
+            // Starte Background-Tracking — läuft auch bei gesperrtem/ausgeschaltetem Display.
+            // Auf Android wird ein Foreground-Service gestartet, auf iOS die Background-Location-API genutzt.
+            const watchId = await BackgroundGeolocation.addWatcher(
+                {
+                    backgroundMessage: I18n.t('tracking.background_message'),
+                    backgroundTitle: I18n.t('tracking.background_title'),
+                    requestPermissions: true, // Plugin fragt iOS nach „Immer erlauben" für Background-Tracking
+                    stale: false,
+                    distanceFilter: 0
+                },
+                (location, error) => {
+                    if (!isCurrent()) return;
+                    if (error) {
+                        console.error("[LiveTrackingManager] BackgroundGeolocation error:", error);
+                        if (error.code === 'NOT_AUTHORIZED') {
+                            Utils.handleError(I18n.t('tracking.error_gps_denied'));
+                        } else {
+                            Utils.handleError(I18n.t('tracking.error_geolocation', { message: error.code || 'Unknown' }));
+                        }
+                        stopPositionTracking();
+                        return;
+                    }
+                    if (location) {
+                        console.log("[LiveTrackingManager] Received position:", location);
+                        // Normalisiere auf das Standard-GeolocationPosition-Format (position.coords.*)
+                        debouncedPositionUpdate({
+                            coords: {
+                                latitude: location.latitude,
+                                longitude: location.longitude,
+                                accuracy: location.accuracy,
+                                altitude: location.altitude,
+                                altitudeAccuracy: location.altitudeAccuracy,
+                                heading: location.bearing,
+                                speed: location.speed
+                            },
+                            timestamp: location.time
+                        });
+                    }
+                }
+            );
+            if (!isCurrent()) {
+                // Während des Starts gestoppt: Der Watcher liefe sonst unbemerkt weiter
+                await _removeWatcher(watchId);
+                return;
+            }
+            AppState.watchId = watchId;
+            _syncWakeLock();
+            console.log("[LiveTrackingManager] BackgroundGeolocation watcher started:", watchId);
+
+            // GPS-Puffer: beim Aufwachen aus dem Hintergrund fehlende Punkte nachladen.
+            const { App } = await import('@capacitor/app');
+            const listener = await App.addListener('appStateChange', async (state) => {
+                if (state.isActive) await processGPSBuffer();
+            });
+            if (!isCurrent()) {
+                listener.remove();
+                return;
+            }
+            gpsBufferAppStateListener = listener;
+            await processGPSBuffer(); // Eventuell noch Puffer von vorherigen Sessions
+
+            if (isCurrent()) document.dispatchEvent(new CustomEvent('tracking:started'));
+        } catch (error) {
+            console.error("[LiveTrackingManager] Failed to start native tracking:", error);
+            if (!isCurrent()) return;
+            Utils.handleError(I18n.t('tracking.error_start_failed', { message: error.message || 'Unknown' }));
             stopPositionTracking();
         }
-    } else {
-        AppState.isManualRecording = true;
-        AppState.recordedTrackPoints = [];
-        if (manualButton) {
-            manualButton.setAttribute('data-i18n', 'tracking.btn_stop_recording'); // für Sprachwechsel
-            manualButton.textContent = I18n.t('tracking.btn_stop_recording');
-            manualButton.classList.add('recording');
-        }
-        Utils.handleMessage(I18n.t('tracking.recording_started'));
+        return;
+    }
 
-        if (AppState.watchId === null) {
-            startPositionTracking();
+    console.log("[LiveTrackingManager] Using navigator.geolocation for tracking (Web).");
+    if (!navigator.geolocation) {
+        Utils.handleError(I18n.t('tracking.error_not_supported'));
+        document.dispatchEvent(new CustomEvent('tracking:stopped'));
+        return;
+    }
+    AppState.watchId = navigator.geolocation.watchPosition(
+        (position) => {
+            if (!isCurrent()) return;
+            console.log("[LiveTrackingManager] Web position:", position.coords);
+            debouncedPositionUpdate(position);
+        },
+        (error) => {
+            if (!isCurrent()) return;
+            console.error("[LiveTrackingManager] Web Geolocation error:", error);
+            Utils.handleError(I18n.t('tracking.error_geolocation', { message: error.message || 'Unknown' }));
+            stopPositionTracking();
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+    );
+    console.log("[LiveTrackingManager] Web Geolocation watcher started:", AppState.watchId);
+    document.dispatchEvent(new CustomEvent('tracking:started'));
+}
+
+/** Entfernt einen Positions-Watcher. @private */
+async function _removeWatcher(watchId) {
+    const { isNative, BackgroundGeolocation } = await getCapacitor();
+    if (isNative) {
+        try {
+            await BackgroundGeolocation.removeWatcher({ id: watchId });
+            console.log("[LiveTrackingManager] Stopped BackgroundGeolocation watcher:", watchId);
+        } catch (error) {
+            console.error("[LiveTrackingManager] Error stopping background watcher:", error);
         }
+    } else if (navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchId);
+        console.log("[LiveTrackingManager] Stopped navigator.geolocation watcher:", watchId);
     }
 }
 
+/**
+ * Teilt der Android-App mit, ob Tracking läuft. Nur dann hält sie im Hintergrund die CPU wach
+ * (s. MainActivity.java).
+ * @private
+ */
+async function _syncWakeLock() {
+    try {
+        const { Capacitor, TrackingWakeLock } = await getCapacitor();
+        if (Capacitor?.getPlatform() === 'android') await TrackingWakeLock.setActive({ active: AppState.watchId !== null });
+    } catch (error) {
+        console.warn('[LiveTrackingManager] Could not update wake lock:', error);
+    }
+}
+
+/**
+ * Beginnt eine Aufzeichnung mit leerem Track und startet bei Bedarf das Tracking.
+ * Eine laufende Aufzeichnung bleibt unangetastet.
+ * @param {'manual'|'auto'} mode
+ * @returns {boolean} true, wenn eine neue Aufzeichnung begonnen hat.
+ */
+export function startRecording(mode) {
+    if (AppState.isManualRecording || AppState.isAutoRecording) return false;
+    AppState.isManualRecording = mode === 'manual';
+    AppState.isAutoRecording = mode === 'auto';
+    AppState.recordedTrackPoints = [];
+    startPositionTracking();
+    document.dispatchEvent(new CustomEvent('recording:changed'));
+    return true;
+}
+
+/**
+ * Beendet die laufende Aufzeichnung (manuell oder automatisch) und speichert den Track.
+ */
+export function stopRecording() {
+    if (!AppState.isManualRecording && !AppState.isAutoRecording) return;
+    AppState.isManualRecording = false;
+    AppState.isAutoRecording = false;
+
+    if (AppState.recordedTrackPoints.length > 1) {
+        saveRecordedTrack();
+    } else {
+        AppState.recordedTrackPoints = [];
+    }
+    if (!Settings.state.userSettings.trackPosition) stopPositionTracking();
+    document.dispatchEvent(new CustomEvent('recording:changed'));
+}
+
+/**
+ * Schaltet die Aufzeichnung per Knopfdruck ein oder aus. Läuft bereits eine automatische
+ * Aufzeichnung, wird sie beendet und gespeichert.
+ */
+export function toggleManualRecording() {
+    if (AppState.isManualRecording || AppState.isAutoRecording) {
+        stopRecording();
+        Utils.handleMessage(I18n.t('tracking.recording_stopped'));
+    } else {
+        startRecording('manual');
+        Utils.handleMessage(I18n.t('tracking.recording_started'));
+    }
+}
 
 /**
  * Beendet die kontinuierliche Abfrage der GPS-Position.
@@ -204,25 +267,15 @@ export function toggleManualRecording() {
  * @returns {void}
  */
 export async function stopPositionTracking() {
+    // Zustand sofort zurücksetzen und den Watcher erst danach entfernen: So bringt ein Start, der
+    // währenddessen kommt, nichts durcheinander.
+    trackingId++;
+    startPromise = null;
+    const watchId = AppState.watchId;
+    AppState.watchId = null;
     if (gpsBufferAppStateListener) {
         gpsBufferAppStateListener.remove();
         gpsBufferAppStateListener = null;
-    }
-    if (AppState.watchId !== null) {
-        const { isNative, BackgroundGeolocation } = await getCapacitor();
-
-        if (isNative) {
-            try {
-                await BackgroundGeolocation.removeWatcher({ id: AppState.watchId });
-                console.log("[LiveTrackingManager] Stopped BackgroundGeolocation watcher:", AppState.watchId);
-            } catch (error) {
-                console.error("[LiveTrackingManager] Error stopping background watcher:", error);
-            }
-        } else if (navigator.geolocation) {
-            navigator.geolocation.clearWatch(AppState.watchId);
-            console.log("[LiveTrackingManager] Stopped navigator.geolocation watcher:", AppState.watchId);
-        }
-        AppState.watchId = null;
     }
 
     if (AppState.liveMarker) AppState.map.removeLayer(AppState.liveMarker);
@@ -244,10 +297,12 @@ export async function stopPositionTracking() {
     AppState.lastAccuracy = null;
     AppState.altitudeCorrectionPerformed = false;
 
-    isTrackingInitializing = false;
-    trackingInitPromise = null;
-
     document.dispatchEvent(new CustomEvent('tracking:stopped'));
+
+    if (watchId !== null) {
+        _syncWakeLock();
+        await _removeWatcher(watchId);
+    }
 }
 
 /**
@@ -260,6 +315,7 @@ export async function stopPositionTracking() {
  * @private
  */
 const debouncedPositionUpdate = Utils.debounce(async (position) => {
+    if (AppState.watchId === null) return; // Tracking wurde inzwischen beendet
     console.log("[LiveTrackingManager] Received position data:", position);
     if (!AppState.map) {
         console.warn("[LiveTrackingManager] Map not initialized, skipping position update.");
