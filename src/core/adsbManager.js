@@ -4,33 +4,69 @@ import { getCapacitor } from './capacitor-adapter.js';
 import { I18n } from './i18n.js';
 
 let adsbInterval = null;
-const ADSB_ATTRIBUTION = 'ADS-B Data provided by <a href="https://adsb.lol/" target="_blank">adsb.lol</a> (ODbL)';
+const ADSB_ATTRIBUTION = 'ADS-B data: <a href="https://adsb.lol/" target="_blank" rel="noopener">adsb.lol</a> (ODbL), <a href="https://adsb.fi/" target="_blank" rel="noopener">adsb.fi</a>';
 const ADSB_TIMEOUT_MS = 15_000;
 const ADSB_SEARCH_RADIUS_NM = 15;
 const ADSB_UPDATE_INTERVAL_MS = 10_000;
+// So lange wird ein ausgefallener Dienst übersprungen, damit nicht jede Abfrage erneut auf ihn wartet
+const ADSB_RETRY_AFTER_MS = 10 * 60_000;
+
+// Beide Dienste liefern dasselbe Format ({ ac: [...] }). Reihenfolge = Priorität.
+const ADSB_SOURCES = [
+    { name: 'adsb.lol', base: 'https://api.adsb.lol', area: 'v2' },
+    { name: 'adsb.fi', base: 'https://opendata.adsb.fi/api', area: 'v3' },
+];
+
+// Weiterleitung zu adsb.fi auf dem eigenen Webserver (scripts/adsb-proxy/). Nur gesetzt, wenn sie
+// dort eingerichtet ist; deploy-hetzner.sh prüft das und setzt die Variable beim Bauen.
+const ADSB_WEB_PROXY = import.meta.env?.VITE_ADSB_PROXY || '';
+
+const unavailableUntil = new Map();
+
+const areaPath = (lat, lng) => (source) => `${source.area}/lat/${lat}/lon/${lng}/dist/${ADSB_SEARCH_RADIUS_NM}`;
+const aircraftPath = (icao24) => () => `v2/hex/${icao24}`;
+
+async function requestNative(url) {
+    const { CapacitorHttp } = await getCapacitor();
+    const { status, data } = await CapacitorHttp.get({
+        url, headers: { Accept: 'application/json' }, connectTimeout: ADSB_TIMEOUT_MS, readTimeout: ADSB_TIMEOUT_MS
+    });
+    return { status, data: typeof data === 'string' && status === 200 ? JSON.parse(data) : data };
+}
+
+async function requestWeb(url) {
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(ADSB_TIMEOUT_MS) });
+    return { status: response.status, data: response.ok ? await response.json() : null };
+}
 
 /**
- * Fragt adsb.lol direkt ab. In der App läuft die Anfrage nativ, weil adsb.lol keine CORS-Header
- * sendet. Im Browser scheitert sie deshalb; fremde CORS-Proxys werden aus Datenschutzgründen
- * nicht verwendet.
- * @param {string} path - Pfad ab /v2/
- * @returns {Promise<{status: number, data: object}>}
+ * Fragt Flugzeugdaten ab. In der App läuft die Anfrage nativ, weil die Dienste keine CORS-Header
+ * senden: zuerst adsb.lol, bei Ausfall oder erreichtem Abfragelimit adsb.fi. Im Browser geht es
+ * nur über die eigene Weiterleitung; fremde CORS-Proxys werden aus Datenschutzgründen nicht verwendet.
+ * @param {(source: object) => string} path - Liefert den Pfad für den jeweiligen Dienst
+ * @returns {Promise<{ac: object[]}>}
  */
 async function fetchAdsb(path) {
-    const url = `https://api.adsb.lol/v2/${path}`;
-    const headers = { Accept: 'application/json' };
-    const { isNative, CapacitorHttp } = await getCapacitor();
-    if (isNative) {
-        const { status, data } = await CapacitorHttp.get({ url, headers, connectTimeout: ADSB_TIMEOUT_MS, readTimeout: ADSB_TIMEOUT_MS });
-        return { status, data: typeof data === 'string' && status === 200 ? JSON.parse(data) : data };
+    const { isNative } = await getCapacitor();
+    if (!isNative && !ADSB_WEB_PROXY) throw new Error(I18n.t('adsb.error_web_unavailable'));
+
+    const all = isNative ? ADSB_SOURCES : [{ name: 'adsb.fi', base: ADSB_WEB_PROXY, area: 'v3' }];
+    const available = all.filter(source => !(unavailableUntil.get(source.name) > Date.now()));
+    let lastError;
+    for (const source of available.length ? available : all) {
+        try {
+            const { status, data } = await (isNative ? requestNative : requestWeb)(`${source.base}/${path(source)}`);
+            if (status !== 200) throw new Error(`HTTP ${status}`);
+            if (!Array.isArray(data?.ac)) throw new Error('Invalid response');
+            unavailableUntil.delete(source.name);
+            return data;
+        } catch (error) {
+            console.warn(`[adsbManager] ${source.name} nicht verfügbar:`, error);
+            unavailableUntil.set(source.name, Date.now() + ADSB_RETRY_AFTER_MS);
+            lastError = error;
+        }
     }
-    let response;
-    try {
-        response = await fetch(url, { headers, signal: AbortSignal.timeout(ADSB_TIMEOUT_MS) });
-    } catch {
-        throw new Error(I18n.t('adsb.error_web_unavailable'));
-    }
-    return { status: response.status, data: response.ok ? await response.json() : null };
+    throw lastError;
 }
 
 /**
@@ -61,10 +97,9 @@ export async function findAndSelectJumpShip() {
         // Auf ~1 km gerundet: Für den Suchradius reicht das, der genaue DIP bleibt auf dem Gerät
         const lat = AppState.lastLat.toFixed(2);
         const lng = AppState.lastLng.toFixed(2);
-        const { status, data } = await fetchAdsb(`lat/${lat}/lon/${lng}/dist/${ADSB_SEARCH_RADIUS_NM}`);
-        if (status !== 200) throw new Error(`HTTP ${status}`);
+        const data = await fetchAdsb(areaPath(lat, lng));
 
-        if (!data.ac || data.ac.length === 0) {
+        if (data.ac.length === 0) {
             Utils.handleMessage(I18n.t('adsb.no_aircraft_found'));
             return;
         }
@@ -108,18 +143,17 @@ export function startAircraftTracking(aircraft) {
 
     dispatchAdsbEvent('adsb:aircraftSelected', { aircraft, attribution: ADSB_ATTRIBUTION });
 
+    let interval = null;
+    let requestRunning = false;
     const updateAircraftPosition = async () => {
+        // Beim Wechsel des Dienstes kann eine Abfrage länger dauern als das Intervall
+        if (requestRunning) return;
+        requestRunning = true;
         try {
-            const { status, data } = await fetchAdsb(`hex/${aircraft.icao24}`);
+            const data = await fetchAdsb(aircraftPath(aircraft.icao24));
+            if (adsbInterval !== interval) return; // inzwischen gestoppt
 
-            if (status === 404) {
-                stopAircraftTracking();
-                Utils.handleMessage(I18n.t('adsb.aircraft_lost', { callsign: aircraft.callsign }));
-                return;
-            }
-            if (status !== 200) throw new Error(`HTTP ${status}`);
-
-            if (data.ac && data.ac.length > 0) {
+            if (data.ac.length > 0) {
                 const state = data.ac[0];
                 const updatedAircraft = {
                     icao24: state.hex,
@@ -135,11 +169,13 @@ export function startAircraftTracking(aircraft) {
             }
         } catch (error) {
             console.error("Fehler beim ADSB-Tracking:", error);
+        } finally {
+            requestRunning = false;
         }
     };
 
+    interval = adsbInterval = setInterval(updateAircraftPosition, ADSB_UPDATE_INTERVAL_MS);
     updateAircraftPosition();
-    adsbInterval = setInterval(updateAircraftPosition, ADSB_UPDATE_INTERVAL_MS);
 }
 
 /**

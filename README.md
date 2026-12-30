@@ -48,7 +48,7 @@ A web and mobile application for visualizing upper-level winds and atmospheric d
 - **Automatic Jump Recording:** Uses device accelerometer (via SensorManager) to detect freefall (based on jerk and acceleration) and landing (based on sustained low descent rate) to automatically record the jump track. In addition, the exit is detected from GPS data alone (`jumpDetector.js`), which also works with a locked screen and for HAHO jumps; the track then starts retroactively at the exit.
 - **Manual Recording:** Option to manually start and stop track recording.
 - **Track Saving:** Automatically saves recorded jump tracks locally as GPX files using the Capacitor Filesystem API. If writing fails or the app is closed meanwhile, the track is kept in the app and saved at the next start.
-- **ADSB Aircraft Tracking:** Find nearby aircraft via the adsb.lol API and track the selected jump ship's position, altitude, speed, and track live on the map (mobile app only: adsb.lol does not allow requests from browsers, and third-party CORS proxies are deliberately not used).
+- **ADSB Aircraft Tracking:** Find nearby aircraft and track the selected jump ship's position, altitude, speed, and track live on the map. The mobile app queries adsb.lol and switches to adsb.fi automatically if adsb.lol fails or its request limit is reached. Neither service allows requests from browsers, and third-party CORS proxies are deliberately not used, so the web version needs our own forwarding on the web server (see [Aircraft search in the web version](#aircraft-search-in-the-web-version), not set up yet).
 
 ### Code Architecture
 
@@ -72,7 +72,7 @@ The project utilizes a modular architecture optimized for web and mobile platfor
 * **`liveTrackingManager.js`**: Manages watching the live GPS position using Capacitor/Web Geolocation.
 * **`autoupdateManager.js`**: Manages the forecast autoupdate timer.
 * **`tileCache.js`**: Logic for IndexedDB map tile caching.
-* **`adsbManager.js`**: Handles fetching and managing ADSB aircraft data.
+* **`adsbManager.js`**: Handles fetching and managing ADSB aircraft data (adsb.lol with adsb.fi as automatic substitute; a failed service is skipped for 10 minutes).
 * **`sensorManager.js`** (Mobile Only): Manages device sensors (accelerometer) for automatic jump detection.
 * **`windchart.js`**: Logic for generating the Windspinne chart.
 * **`meteogramChart.js`**: Logic for generating Meteogram charts using Chart.js.
@@ -95,10 +95,17 @@ The project utilizes a modular architecture optimized for web and mobile platfor
 1.  **Clone the Repository**
 2.  **Install Dependencies:** `npm install` (installs `live-server` for development)
 3.  **Start the Application:** `npm start` (runs the web version using `live-server`)
-4.  **No API Key Required**: Uses OpenMeteo’s free API, OpenStreetMap Nominatim/Overpass, adsb.lol API, and Leaflet with various base map tiles. No keys needed.
+4.  **No API Key Required**: Uses OpenMeteo’s free API, OpenStreetMap Nominatim/Overpass, the adsb.lol and adsb.fi APIs, and Leaflet with various base map tiles. No keys needed.
+
+## Aircraft search in the web version
+The nginx files in `scripts/adsb-proxy/` forward the two queries DZMaster needs from `/adsb/` on dzmaster.wetterheidi.de to adsb.fi. Answers are cached for 8 seconds, at most one request per second reaches adsb.fi, and no user data (IP address, browser headers) is passed on.
+
+1.  Ask adsb.fi whether use through a shared server is acceptable (their [terms](https://github.com/adsbfi/opendata) allow personal, non-commercial use only).
+2.  `bash scripts/setup-adsb-proxy.sh` installs the forwarding (`--remove` undoes it).
+3.  `npm run deploy-hetzner` detects it and builds the web version with `VITE_ADSB_PROXY=/adsb`. Without it, and on the other deploy targets, the search stays disabled in the browser.
 
 ## Warning
-Weather data is sourced from OpenMeteo and may contain inaccuracies. ADS-B data is from adsb.lol and might be delayed or incomplete. **Always verify with official meteorological and aviation sources for critical applications like skydiving or flight planning.** This tool is for informational purposes only.
+Weather data is sourced from OpenMeteo and may contain inaccuracies. ADS-B data is from adsb.lol and adsb.fi and might be delayed or incomplete. **Always verify with official meteorological and aviation sources for critical applications like skydiving or flight planning.** This tool is for informational purposes only.
 
 ## Technologies Used
 -   **Core:** Vanilla JavaScript (ES Modules)

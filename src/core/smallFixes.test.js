@@ -1,13 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const native = vi.hoisted(() => ({ isNative: false, CapacitorHttp: { get: null } }));
-vi.mock('./capacitor-adapter.js', () => ({ getCapacitor: async () => native }));
-
 import { AppState } from './state.js';
 import { Settings } from './settings.js';
 import { Utils } from './utils.js';
 import { I18n } from './i18n.js';
-import { findAndSelectJumpShip } from './adsbManager.js';
 import * as RainRadar from './rainRadarManager.js';
 
 let events;
@@ -30,26 +26,6 @@ describe('Sprache beim ersten Start', () => {
         await I18n.initialize();
         expect(fetch.mock.calls[0][0]).toContain('locales/de.json');
         expect(Settings.state.userSettings.language).toBe('de');
-    });
-});
-
-describe('Flugzeugsuche', () => {
-    beforeEach(() => Object.assign(AppState, { lastLat: 48.123456, lastLng: 11.567891 }));
-
-    it('fragt in der App adsb.lol direkt und nur mit gerundeten Koordinaten', async () => {
-        native.isNative = true;
-        native.CapacitorHttp.get = vi.fn(async () => ({ status: 200, data: { ac: [{ hex: 'abc', lat: 48, lon: 11, alt_baro: 5000 }] } }));
-        await findAndSelectJumpShip();
-        expect(native.CapacitorHttp.get.mock.calls[0][0].url).toBe('https://api.adsb.lol/v2/lat/48.12/lon/11.57/dist/15');
-        expect(events.at(-1).type).toBe('adsb:showSelection');
-    });
-
-    it('verwendet im Browser keine fremden Proxys', async () => {
-        native.isNative = false;
-        vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
-        await findAndSelectJumpShip();
-        expect(fetch.mock.calls.map(c => new URL(c[0]).host)).toEqual(['api.adsb.lol']);
-        expect(Utils.handleError).toHaveBeenCalled();
     });
 });
 

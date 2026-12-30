@@ -477,7 +477,6 @@
         "no_aircraft_found": "Keine Flugzeuge in der Nähe gefunden.",
         "error_fetch_failed": "Konnte Flugzeugdaten nicht abrufen: {error}",
         "tracking_started": "Tracking von {callsign}...",
-        "aircraft_lost": "{callsign} ist nicht mehr sichtbar. Tracking gestoppt.",
         "btn_stop": "ADSB-Tracking stoppen",
         "btn_find": "Flugzeug finden",
         "altitude": "Höhe",

@@ -3,6 +3,8 @@
 # Deployt DZMaster nach https://dzmaster.wetterheidi.de
 #
 # - Baut den Web-Build mit base=/ (Subdomain-Root)
+# - Schaltet die Flugzeugsuche im Browser ein, wenn die Weiterleitung zu
+#   adsb.fi auf dem Server eingerichtet ist (scripts/setup-adsb-proxy.sh)
 # - Legt beim ersten Lauf den nginx-Vhost an und holt das
 #   Let's-Encrypt-Zertifikat (idempotent, wird danach übersprungen)
 # - Synchronisiert dist/web nach /apps/dzmaster auf dem Server
@@ -16,8 +18,15 @@ DOMAIN="dzmaster.wetterheidi.de"
 REMOTE_DIR="/apps/dzmaster"
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
-echo "==> Baue Web-Build (base=/) ..."
 cd "$PROJECT_DIR"
+
+# Flugzeugsuche im Browser nur einschalten, wenn die Weiterleitung auf dem Server eingerichtet ist
+export VITE_ADSB_PROXY=""
+if ssh "$SERVER" "grep -qs 'snippets/dzmaster-adsb.conf' /etc/nginx/sites-available/$DOMAIN"; then
+    VITE_ADSB_PROXY="/adsb"
+fi
+
+echo "==> Baue Web-Build (base=/, Flugzeugsuche: ${VITE_ADSB_PROXY:-aus}) ..."
 npx vite build --base=/
 
 echo "==> Prüfe Server-Setup (nginx-Vhost + Zertifikat) ..."
