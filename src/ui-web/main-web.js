@@ -2334,6 +2334,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             const newWeatherData = await weatherManager.fetchWeatherForLocation(lat, lng, currentTimeToPreserve);
 
+            // Marker (und damit AppState.lastAltitude) vor dem Zeichnen setzen: Tabelle und
+            // Sprungberechnung brauchen die Geländehöhe des neuen DIP, nicht die des alten.
+            await mapManager.createOrUpdateMarker(lat, lng);
+
             if (newWeatherData) {
                 // Prüfen, ob das Event vom initialen Laden der Seite kommt.
                 const isInitialLoad = (source === 'geolocation' || source === 'geolocation_fallback');
@@ -2350,7 +2354,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                 AppState.weatherData = null;
             }
 
-            await mapManager.createOrUpdateMarker(lat, lng);
             await displayManager.refreshMarkerPopup();
             mapManager.recenterMap(true);
             AppState.isManualPanning = false;

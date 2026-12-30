@@ -2854,6 +2854,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             console.log(`[App] Fetching weather data for lat: ${lat}, lng: ${lng}, time: ${currentTimeToPreserve || 'current'}`);
             const newWeatherData = await weatherManager.fetchWeatherForLocation(lat, lng, currentTimeToPreserve);
 
+            // Marker (und damit AppState.lastAltitude) vor dem Zeichnen setzen: Tabelle und
+            // Sprungberechnung brauchen die Geländehöhe des neuen DIP, nicht die des alten.
+            await mapManager.createOrUpdateMarker(lat, lng);
+
             if (newWeatherData) {
                 console.log('[App] Weather data loaded successfully:', newWeatherData);
                 await updateUIWithNewWeatherData(newWeatherData, isInitialLoad ? null : currentTimeToPreserve);
@@ -2862,7 +2866,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                 Utils.handleError(I18n.t('weather.weather_fetch_failed'));
             }
 
-            await mapManager.createOrUpdateMarker(lat, lng);
             await displayManager.refreshMarkerPopup();
 
             if (source !== 'marker_click') {
