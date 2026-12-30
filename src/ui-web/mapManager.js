@@ -677,13 +677,18 @@ export function updateCutAwayMarkerPopup(marker, lat, lng, open = false) {
     updatePopupContent(marker, popupContent, open);
 }
 
+/** Nummer des jüngsten Aufrufs von createOrUpdateMarker. */
+let latestMarkerRequest = 0;
+
 export async function createOrUpdateMarker(lat, lng) {
     console.log("MapManager: Befehl erhalten, Marker zu erstellen/bewegen bei", lat, lng);
     if (typeof lat !== 'number' || typeof lng !== 'number' || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
         console.error("MapManager: Ungültige Koordinaten:", { lat, lng });
         return;
     }
+    const request = ++latestMarkerRequest;
     const altitude = await Utils.getAltitude(lat, lng);
+    if (request !== latestMarkerRequest) return; // inzwischen wurde ein anderer DIP gesetzt
     if (AppState.currentMarker) {
         AppState.currentMarker.setLatLng([lat, lng]);
     } else {

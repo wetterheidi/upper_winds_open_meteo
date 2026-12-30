@@ -146,9 +146,9 @@ export async function updateWeatherDisplay(index, tableContainerId, timeContaine
         const convertedSpd = Utils.convertWind(spd, windSpeedUnit, 'km/h');
         let formattedWind;
         let groundWindExceedsThreshold = false;
-        const surfaceDisplayHeight = refLevel === 'AMSL' ? (heightUnit === 'ft' ? Math.round(surfaceHeight * 3.28084) : surfaceHeight) : 0;
 
-        if (Math.round(data.displayHeight) === surfaceDisplayHeight) {
+        // data.displayHeight ist immer AGL, auch wenn die Tabelle AMSL anzeigt
+        if (Math.round(data.displayHeight) === 0) {
             const spdInKt = Utils.convertWind(spd, 'kt', 'km/h');
             if (spdInKt > WIND_THRESHOLDS.SURFACE_WIND_WARNING_KT) {
                 groundWindExceedsThreshold = true;

@@ -46,7 +46,7 @@ describe('Progtemp als Ersatz für Modelllevel-Daten', () => {
         expect(s).toMatchObject({ lastDataSource: 'sounding', lastModelRun: '2026-12-30 06:00Z' });
         // QFE am DIP (12 m über Modellgrund) rund 1,4 hPa niedriger; nichts Erfundenes bei Sicht/Wetter
         expect(data.surface_pressure[0]).toBeCloseTo(938.6, 0);
-        expect(data.surface_pressure_model[0]).toBe(939);
+        expect(data.surface_pressure_model[0]).toBe(940);
         expect([data.visibility[0], data.weather_code[0]]).toEqual([null, null]);
     });
 

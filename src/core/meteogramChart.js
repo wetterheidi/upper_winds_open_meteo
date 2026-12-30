@@ -163,18 +163,25 @@ export async function generateMeteogram(sliderIndex) {
     const precipData = [];
     const precipSurface = []; // 2-m-Werte je Balken, für Schneeregen (translateWmoCodeToTaf)
 
+    // Fehlende Werte (Modell liefert z. B. keine Böen) als Lücke zeichnen
+    const orNull = (value) => (Number.isFinite(value) ? value : null);
+    const windOrNull = (kmh) => {
+        const value = orNull(Utils.convertWind(kmh, windUnit, 'km/h'));
+        return value === null ? null : parseFloat(value.toFixed(1));
+    };
+
     let pointsProcessed = 0;
     for (const i of timeIndicesForDay) {
         const currentLabel = timeLabels[pointsProcessed];
         pointsProcessed++;
 
         const tempC = weatherData.temperature_2m[i];
-        surfaceTempData.push(tempUnit === 'F' ? Utils.convertTemperature(tempC, '°F') : tempC);
+        surfaceTempData.push(orNull(tempUnit === 'F' ? Utils.convertTemperature(tempC, '°F') : tempC));
         const dpC = Utils.calculateDewpoint(tempC, weatherData.relative_humidity_2m[i]);
-        surfaceDewPointData.push(tempUnit === 'F' ? Utils.convertTemperature(dpC, '°F') : dpC);
+        surfaceDewPointData.push(orNull(tempUnit === 'F' ? Utils.convertTemperature(dpC, '°F') : dpC));
 
-        surfaceWindSpeedData.push(parseFloat(Utils.convertWind(weatherData.wind_speed_10m[i], windUnit, 'km/h').toFixed(1)));
-        surfaceWindGustData.push(parseFloat(Utils.convertWind(weatherData.wind_gusts_10m[i], windUnit, 'km/h').toFixed(1)));
+        surfaceWindSpeedData.push(windOrNull(weatherData.wind_speed_10m?.[i]));
+        surfaceWindGustData.push(windOrNull(weatherData.wind_gusts_10m?.[i]));
         precipData.push(weatherData.weather_code ? (weatherData.weather_code[i] ?? 0) : 0);
         precipSurface.push({ t2m: tempC, rh2m: weatherData.relative_humidity_2m?.[i] });
 
@@ -188,6 +195,8 @@ export async function generateMeteogram(sliderIndex) {
             }
         }
         freezingLevelData.push(fl_m !== null ? Math.round(Utils.convertHeight(fl_m, heightUnit)) : null);
+
+        if (interpolated.length === 0) continue; // keine Höhendaten für diese Stunde
 
         if (pointsProcessed % 2 === 1) {
             windBarbAltitudes.forEach(alt => {

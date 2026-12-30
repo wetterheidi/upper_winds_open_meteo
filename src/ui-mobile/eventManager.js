@@ -20,6 +20,7 @@ import * as weatherManager from '../core/weatherManager.js';
 import { DateTime } from 'luxon';
 import { generateMeteogram } from '../core/meteogramChart.js';
 import { I18n } from '../core/i18n.js';
+import { CANOPY_OPENING_BUFFER_METERS, CONVERSIONS } from '../core/constants.js';
 import { metersToStoredHeight } from '../core/heightUnits.js';
 import { keepFloatingPopupAnchored, positionFloatingPopup } from '../core/floatingPopup.js';
 import { CUSTOM_PROFILE_MODEL_ID, decodeProfileBytes } from '../core/customProfileImport.js';

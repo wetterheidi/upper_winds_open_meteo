@@ -46,6 +46,7 @@ export const AppState = {
     // ===================================================================
     weatherData: null,              // @type {object|null} - Das 'hourly' Objekt aus der Open-Meteo API-Antwort.
     cloudThresholds: [],            // @type {object[]} - Speichert die berechneten RH-Schwellenwerte für jede Stunde.
+    weatherLoadedAt: null,          // @type {number|null} - Zeitpunkt (ms) des letzten erfolgreichen Wetterabrufs.
     lastModelRun: null,             // @type {string|null} - Zeitstempel des letzten Wettermodell-Laufs.
     customPressureLevels: null,     // @type {number[]|null} - Überschreibt STANDARD_PRESSURE_LEVELS wenn Progtemp- oder Modelllevel-Daten geladen sind.
     lastDataServer: null,           // @type {{host: string, fallback: boolean}|null} - Server, der die zuletzt geladenen Profildaten tatsächlich geliefert hat.

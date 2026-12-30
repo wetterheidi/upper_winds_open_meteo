@@ -57,10 +57,11 @@ let _fileListCacheTime = 0;
  * @param {number} lng
  * @param {string} model - 'icon_d2' | 'icon_eu' | 'icon_global'
  * @param {string|null} targetTime - gewählter Zeitpunkt (ISO, UTC) oder null für jetzt
+ * @param {object} [state=AppState] - Ziel für die oben genannten Felder (s. weatherManager.fetchWeatherForLocation)
  * @returns {Promise<object>}
  * @throws {Error} wenn es kein nahes, aktuelles Progtemp gibt, das den Zeitpunkt abdeckt.
  */
-export async function fetchSoundingFallback(lat, lng, model, targetTime = null) {
+export async function fetchSoundingFallback(lat, lng, model, targetTime = null, state = AppState) {
     const file = _findFile(await _fetchFileList(), lat, lng, model);
     if (!file) throw new Error(`Kein aktuelles Progtemp (${model}) im Umkreis von ${MAX_DISTANCE_KM} km`);
 
@@ -92,13 +93,13 @@ export async function fetchSoundingFallback(lat, lng, model, targetTime = null) 
     }
 
     const surface = await _fetchOpenMeteoSurface(lat, lng, sounding, model);
-    const weatherData = _convertToWeatherData(sounding, dipElevation);
+    const weatherData = _convertToWeatherData(sounding, dipElevation, state);
     if (surface) _applySurfaceData(weatherData, surface);
 
-    AppState.lastModelRun = `${new Date(file.runTime).toISOString().replace('T', ' ').slice(0, 16)}Z`;
-    AppState.lastDataSource = 'sounding';
-    AppState.lastDataServer = { host: hostOf(SERVER_BASE_URL), fallback: true };
-    AppState.lastOrography = { modelM: modelGround ?? null, demM: dipElevation };
+    state.lastModelRun = `${new Date(file.runTime).toISOString().replace('T', ' ').slice(0, 16)}Z`;
+    state.lastDataSource = 'sounding';
+    state.lastDataServer = { host: hostOf(SERVER_BASE_URL), fallback: true };
+    state.lastOrography = { modelM: modelGround ?? null, demM: dipElevation };
     console.log(`[soundingManager] Progtemp ${file.name} (${file.distanceKm.toFixed(1)} km entfernt) als Ersatz geladen.`);
     return weatherData;
 }
@@ -204,18 +205,6 @@ function _rhFromTd(T_C, Td_C) {
 }
 
 /**
- * Findet das Level mit der nächstgelegenen Druckfläche zu targetP_hPa.
- */
-function _closestLevel(levels, targetP_hPa) {
-    let best = levels[0], bestDiff = Math.abs(levels[0].p_hPa - targetP_hPa);
-    for (const l of levels) {
-        const diff = Math.abs(l.p_hPa - targetP_hPa);
-        if (diff < bestDiff) { bestDiff = diff; best = l; }
-    }
-    return best;
-}
-
-/**
  * Konvertiert ein Sounding-JSON-Array (Zeitschritte × Level, unterstes Level zuerst) in ein
  * Open-Meteo-kompatibles weatherData-Objekt.
  *
@@ -226,7 +215,7 @@ function _closestLevel(levels, targetP_hPa) {
  * @param {Array} soundingFile - Die geparste Sounding-JSON-Datei
  * @param {number} terrainElevM - Geländehöhe am DIP in Metern MSL
  */
-function _convertToWeatherData(soundingFile, terrainElevM) {
+function _convertToWeatherData(soundingFile, terrainElevM, state) {
     const n = soundingFile.length;
 
     // levels sind absteigend nach level_idx sortiert (höchster Druck / niedrigste Höhe zuerst)
@@ -244,7 +233,7 @@ function _convertToWeatherData(soundingFile, terrainElevM) {
         pressureKeys.push(key);
     }
 
-    AppState.customPressureLevels = pressureKeys; // absteigend nach Druck = aufsteigend nach Höhe entspricht dem Sounding-Sort
+    state.customPressureLevels = pressureKeys; // absteigend nach Druck = aufsteigend nach Höhe entspricht dem Sounding-Sort
 
     const time                = new Array(n);
     const surface_pressure    = new Array(n); // am DIP (QFE)
@@ -262,6 +251,7 @@ function _convertToWeatherData(soundingFile, terrainElevM) {
 
     const levelArrays = {};
     for (const key of pressureKeys) {
+        levelArrays[`pressure_${key}hPa`]            = new Array(n); // tatsächlicher Druck je Stunde
         levelArrays[`temperature_${key}hPa`]         = new Array(n);
         levelArrays[`relative_humidity_${key}hPa`]   = new Array(n);
         levelArrays[`wind_speed_${key}hPa`]          = new Array(n);
@@ -276,11 +266,7 @@ function _convertToWeatherData(soundingFile, terrainElevM) {
         const levels = step.levels;
 
         time[ti] = _isoHour(step.valid_time);
-        // surface_pressure_model wird auf pressureKeys[0] (≈ Bodenlevel-Druck) gedeckelt.
-        // Wenn step.surface_p_hPa durch Float-Ungenauigkeit minimal > pressureKeys[0] wäre,
-        // würde interpolateWeatherData einen Surface-Extrapolationsblock auslösen, der das
-        // Höhenarray nicht-monoton macht und alle Windwerte auf Bodenniveau zieht.
-        surface_pressure_model[ti] = Math.min(step.surface_p_hPa, pressureKeys[0]);
+        surface_pressure_model[ti] = step.surface_p_hPa;
         // Barometrisch vom Modellgrund auf die Geländehöhe am DIP umgerechnet
         const heightDiff = Number.isFinite(step.hsurf_m) ? terrainElevM - step.hsurf_m : 0;
         surface_pressure[ti] = step.surface_p_hPa * Math.exp(-heightDiff / (29.27 * (levels[0].T_C + 273.15)));
@@ -297,8 +283,7 @@ function _convertToWeatherData(soundingFile, terrainElevM) {
 
         for (let ki = 0; ki < pressureKeys.length; ki++) {
             const key  = pressureKeys[ki];
-            const refP = refPressures[ki];
-            const lev  = _closestLevel(levels, refP);
+            const lev  = levels[ki]; // gleiche Reihenfolge in jedem Zeitschritt
 
             const wspd_kmh = lev.wspd_kn * CONVERSIONS.KNOTS_TO_KMH;
             const rh       = _rhFromTd(lev.T_C, lev.Td_C);
@@ -306,6 +291,7 @@ function _convertToWeatherData(soundingFile, terrainElevM) {
             // dieselbe Größe, die auch in den Pressure-Level-Daten und im TlogpViewer verwendet wird.
             const cc       = Math.round(lev.clc_pct ?? 0);
 
+            levelArrays[`pressure_${key}hPa`][ti]            = lev.p_hPa;
             levelArrays[`temperature_${key}hPa`][ti]         = lev.T_C;
             levelArrays[`relative_humidity_${key}hPa`][ti]   = rh;
             levelArrays[`wind_speed_${key}hPa`][ti]          = wspd_kmh;

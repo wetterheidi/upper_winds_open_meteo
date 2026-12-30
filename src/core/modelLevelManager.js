@@ -89,9 +89,10 @@ export async function fetchIconRunMeta(modelKey, dataset) {
  * @param {string} modelKey - 'icon_d2' | 'icon_eu' | 'icon_global'
  * @param {string} startDateStr - 'yyyy-MM-dd'
  * @param {string} endDateStr - 'yyyy-MM-dd'
+ * @param {object} [state=AppState] - Ziel für die oben genannten Felder (s. weatherManager.fetchWeatherForLocation)
  * @returns {Promise<object>}
  */
-export async function fetchModelLevelData(lat, lon, modelKey, startDateStr, endDateStr) {
+export async function fetchModelLevelData(lat, lon, modelKey, startDateStr, endDateStr, state = AppState) {
     try {
         const nLevels = MODEL_LEVEL_NLEVELS[modelKey];
         const servers = ICON_SERVERS[modelKey];
@@ -155,7 +156,7 @@ export async function fetchModelLevelData(lat, lon, modelKey, startDateStr, endD
                 // Ohne DEM (alle Höhen-Server ausgefallen): auf die Modell-Geländehöhe
                 // beziehen -- dann entspricht "über Grund" "über Modellgrund".
                 const baseElevation = Number.isFinite(dem) ? dem : levelJson.elevation;
-                weatherData = _convertToWeatherData(levelJson.hourly, baseElevation, nLevels);
+                weatherData = _convertToWeatherData(levelJson.hourly, baseElevation, nLevels, state);
             } catch (e) {
                 console.warn(`[modelLevelManager] ${host} nicht nutzbar, versuche nächsten Server:`, e.message);
                 lastError = e;
@@ -169,23 +170,23 @@ export async function fetchModelLevelData(lat, lon, modelKey, startDateStr, endD
             weatherData.surface_pressure_model = levelJson.hourly.surface_pressure_model
                 ?? new Array(weatherData.time.length).fill(null);
 
-            AppState.lastDataServer = {
+            state.lastDataServer = {
                 host, fallback: isFallback,
                 surfaceHost: hostOf(surface.server), surfaceFallback: surface.server !== servers[0],
             };
-            AppState.lastOrography = {
+            state.lastOrography = {
                 modelM: Number.isFinite(levelJson.elevation) ? levelJson.elevation : null,
                 demM: Number.isFinite(dem) ? dem : null,
             };
-            console.log(`[modelLevelManager] Modelllevel-Daten für ${modelKey} von ${host}${isFallback ? ' (Fallback)' : ''}, Oberfläche von ${hostOf(surface.server)} geladen (${AppState.customPressureLevels.length} Level, ${weatherData.time.length} Zeitschritte, DEM ${dem ?? '–'} m, Modell ${levelJson.elevation} m).`);
+            console.log(`[modelLevelManager] Modelllevel-Daten für ${modelKey} von ${host}${isFallback ? ' (Fallback)' : ''}, Oberfläche von ${hostOf(surface.server)} geladen (${state.customPressureLevels.length} Level, ${weatherData.time.length} Zeitschritte, DEM ${dem ?? '–'} m, Modell ${levelJson.elevation} m).`);
             return weatherData;
         }
         throw lastError ?? new Error(`Kein Modelllevel-Server für '${modelKey}' erreichbar`);
 
     } catch (e) {
         // Customlevels zurücksetzen, damit der Fallback auf STANDARD_PRESSURE_LEVELS greift
-        AppState.customPressureLevels = null;
-        AppState.lastOrography = null;
+        state.customPressureLevels = null;
+        state.lastOrography = null;
         throw e;
     }
 }
@@ -299,7 +300,7 @@ function _applySurfaceData(weatherData, surfaceHourly) {
  *   DEM90-Höhe am Punkt, ersatzweise die Modell-Geländehöhe (Root-Feld 'elevation')
  * @param {number} nLevels
  */
-function _convertToWeatherData(hourly, elevationHint, nLevels) {
+function _convertToWeatherData(hourly, elevationHint, nLevels, state) {
     const n = hourly.time.length;
 
     // Level-Reihenfolge aus dem ersten Zeitschritt ableiten (Druck absteigend = Höhe aufsteigend)
@@ -321,7 +322,7 @@ function _convertToWeatherData(hourly, elevationHint, nLevels) {
         seen.add(key);
         pressureKeys.push(key);
     }
-    AppState.customPressureLevels = pressureKeys;
+    state.customPressureLevels = pressureKeys;
 
     // Bezugshöhe (s. fetchModelLevelData: DEM90, ersatzweise Modellhöhe); Fallback:
     // hypsometrische Schätzung aus dem bodennächsten Level und pressure_msl des ersten Zeitschritts.
@@ -339,6 +340,7 @@ function _convertToWeatherData(hourly, elevationHint, nLevels) {
 
     const levelArrays = {};
     for (const key of pressureKeys) {
+        levelArrays[`pressure_${key}hPa`]            = new Array(n); // tatsächlicher Druck je Stunde
         levelArrays[`temperature_${key}hPa`]         = new Array(n);
         levelArrays[`relative_humidity_${key}hPa`]   = new Array(n);
         levelArrays[`wind_speed_${key}hPa`]          = new Array(n);
@@ -356,6 +358,7 @@ function _convertToWeatherData(hourly, elevationHint, nLevels) {
             const v = hourly[`wind_v_component_level${l}`]?.[ti];
             const hAgl = hourly[`height_agl_level${l}`]?.[ti];
 
+            levelArrays[`pressure_${key}hPa`][ti]            = hourly[`pressure_level${l}`]?.[ti] ?? null;
             levelArrays[`temperature_${key}hPa`][ti]         = hourly[`temperature_level${l}`]?.[ti] ?? null;
             levelArrays[`relative_humidity_${key}hPa`][ti]   = hourly[`relative_humidity_level${l}`]?.[ti] ?? null;
             levelArrays[`wind_speed_${key}hPa`][ti]          = (u != null && v != null) ? Utils.windSpeed(u, v) * CONVERSIONS.MPS_TO_KMH : null;

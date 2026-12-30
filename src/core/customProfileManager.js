@@ -53,8 +53,7 @@ export function clearCustomProfile() {
  * Höhendifferenz Profilboden − Gelände am DIP (m) oder null, wenn unbekannt.
  * @returns {number|null}
  */
-export function getProfileHeightDelta() {
-    const g = AppState.lastProfileGround;
+export function getProfileHeightDelta(g = AppState.lastProfileGround) {
     if (!g || !Number.isFinite(g.profileM) || !Number.isFinite(g.demM)) return null;
     return Math.round(g.profileM - g.demM);
 }
@@ -62,13 +61,15 @@ export function getProfileHeightDelta() {
 /**
  * Baut das weatherData-Objekt des Profils für den aktuellen DIP und setzt die
  * zugehörigen AppState-Felder (Druckstufen, Datenquelle, Laufanzeige).
+ * @param {number|string|null} [dipElevation] - Geländehöhe am DIP
+ * @param {object} [state=AppState] - Ziel für die Felder (s. weatherManager.fetchWeatherForLocation)
  * @returns {object} weatherData
  */
-export function getCustomProfileWeatherData() {
+export function getCustomProfileWeatherData(dipElevation = AppState.lastAltitude, state = AppState) {
     const prof = AppState.customProfile;
     if (!prof) throw new Error(I18n.t('custom_profile.none_loaded'));
 
-    const dem = Number.isFinite(AppState.lastAltitude) ? AppState.lastAltitude : undefined;
+    const dem = Number.isFinite(dipElevation) ? dipElevation : undefined;
     const result = buildCustomProfileWeatherData(prof.parsed, {
         timeUtc: prof.timeUtc,
         groundElevationM: prof.groundElevationM,
@@ -76,14 +77,14 @@ export function getCustomProfileWeatherData() {
         surfaceWind: prof.surfaceWind,
     });
 
-    AppState.customPressureLevels = result.pressureLevels;
-    AppState.lastDataSource = 'custom-profile';
-    AppState.lastDataServer = null;
-    AppState.lastOrography = null;
-    AppState.lastModelRun = `${prof.timeUtc.replace('T', ' ')}Z`;
-    AppState.lastProfileGround = { profileM: result.groundElevationM, demM: dem ?? null };
+    state.customPressureLevels = result.pressureLevels;
+    state.lastDataSource = 'custom-profile';
+    state.lastDataServer = null;
+    state.lastOrography = null;
+    state.lastModelRun = `${prof.timeUtc.replace('T', ' ')}Z`;
+    state.lastProfileGround = { profileM: result.groundElevationM, demM: dem ?? null };
 
-    const delta = getProfileHeightDelta();
+    const delta = getProfileHeightDelta(state.lastProfileGround);
     if (delta !== null && Math.abs(delta) >= PROFILE_HEIGHT_MISMATCH_WARN_M && _lastWarnedDem !== dem) {
         _lastWarnedDem = dem;
         Utils.handleMessage(I18n.t('custom_profile.height_mismatch_warning', {

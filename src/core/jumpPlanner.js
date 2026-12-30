@@ -125,12 +125,10 @@ export function jumpRunTrack(interpolatedData, harpAnchor = null) {
     let groundSpeedMps = aircraftSpeedKt * CONVERSIONS.KNOTS_TO_MPS;
 
     if (tasKt !== 'N/A' && Number.isFinite(tasKt)) {
-        const windDirAtExit = Utils.linearInterpolate(heights.map(h => h - elevation), interpolatedData.map(d => d.dir), exitAltitude);
-        const windSpeedMpsAtExit = Utils.linearInterpolate(heights.map(h => h - elevation), interpolatedData.map(d => Utils.convertWind(d.spd, 'm/s', 'km/h')), exitAltitude);
+        // Komponenten statt Richtungen interpolieren: Zwischen 350° und 10° liegt 0°, nicht 180°
+        const windU = Utils.linearInterpolate(heights, uComponents, exitHeightM);
+        const windV = Utils.linearInterpolate(heights, vComponents, exitHeightM);
         const tasMps = tasKt * CONVERSIONS.KNOTS_TO_MPS;
-        const windToRad = (windDirAtExit + 180) * Math.PI / 180;
-        const windU = windSpeedMpsAtExit * Math.sin(windToRad);
-        const windV = windSpeedMpsAtExit * Math.cos(windToRad);
         const headingRad = jumpRunTrackDirection * Math.PI / 180;
         const tasU = tasMps * Math.sin(headingRad);
         const tasV = tasMps * Math.cos(headingRad);
@@ -430,7 +428,8 @@ export function calculateCanopyCircles(interpolatedData) {
     const flyTimeFull = (openingAltitude - CANOPY_OPENING_BUFFER_METERS) / descentRate;
     const horizontalCanopyDistanceFull = flyTimeFull * canopySpeedMps;
 
-    const meanWind = Utils.calculateMeanWind(heights, uComponents, vComponents, elevation + legHeightDownwind, elevation + safetyHeight + openingAltitude - CANOPY_OPENING_BUFFER_METERS);
+    // Windschichten wie in calculateExitCircle, sonst passen Schirmfahrt- und Exitkreise nicht zusammen
+    const meanWind = Utils.calculateMeanWind(heights, uComponents, vComponents, elevation + safetyHeight + legHeightDownwind, elevation + openingAltitude - CANOPY_OPENING_BUFFER_METERS);
     const meanWindFull = Utils.calculateMeanWind(heights, uComponents, vComponents, elevation + safetyHeight, elevation + openingAltitude - CANOPY_OPENING_BUFFER_METERS);
 
     if (!meanWind || !meanWindFull) {
@@ -448,11 +447,12 @@ export function calculateCanopyCircles(interpolatedData) {
     let decrement = ((upperLimit - lowerLimit) <= 1000) ? 200 : 500;
     for (let currentUpper = upperLimit; currentUpper >= lowerLimit + 200; currentUpper -= decrement) {
         const currentFlyTime = (currentUpper - lowerLimit) / descentRate;
-        const currentRadius = currentFlyTime * canopySpeedMps;
+        // Unterhalb der Safety Height bleibt keine Reichweite übrig
+        const currentRadius = currentFlyTime * canopySpeedMps - reductionDistance;
         if (currentRadius > 0) {
-            const currentMeanWind = Utils.calculateMeanWind(heights, uComponents, vComponents, lowerLimit, currentUpper);
+            const currentMeanWind = Utils.calculateMeanWind(heights, uComponents, vComponents, lowerLimit + safetyHeight, currentUpper);
             if (!currentMeanWind) continue;
-            additionalBlueRadii.push(Math.max(0, currentRadius - reductionDistance));
+            additionalBlueRadii.push(currentRadius);
             additionalBlueDisplacements.push(currentMeanWind[1] * currentFlyTime);
             additionalBlueDirections.push(currentMeanWind[0]);
             additionalBlueUpperLimits.push(currentUpper - elevation);
@@ -885,20 +885,20 @@ export function calculateFreeFall(weatherData, exitAltitude, openingAltitude, in
     const { TERMINAL_VELOCITY_VERTICAL_MPS, GRAVITY_ACCELERATION, HORIZONTAL_DRAG_TAU_SECONDS } = FREEFALL_PHYSICS;
     const aircraftSpeedKt = Settings.state.userSettings.aircraftSpeedKt;
     const exitAltitudeFt = exitAltitude / CONVERSIONS.FEET_TO_METERS;
+    const heights = interpolatedData.map(d => d.height);
+    const uComponents = interpolatedData.map(d => -Utils.convertWind(d.spd, 'm/s', 'km/h') * Math.sin(d.dir * Math.PI / 180));
+    const vComponents = interpolatedData.map(d => -Utils.convertWind(d.spd, 'm/s', 'km/h') * Math.cos(d.dir * Math.PI / 180));
 
     // --- 3. Ground Speed am Absetzpunkt berechnen ---
     const aircraftSpeedTAS = Utils.calculateTAS(aircraftSpeedKt, exitAltitudeFt);
     let groundSpeedMps = aircraftSpeedKt * CONVERSIONS.KNOTS_TO_MPS; // Fallback
 
     if (Number.isFinite(aircraftSpeedTAS)) {
-        const heightsAGL = interpolatedData.map(d => d.height - elevation);
-        const windDirAtExit = Utils.linearInterpolate(heightsAGL, interpolatedData.map(d => d.dir), exitAltitude);
-        const windSpeedMpsAtExit = Utils.linearInterpolate(heightsAGL, interpolatedData.map(d => Utils.convertWind(d.spd, 'm/s', 'km/h')), exitAltitude);
+        // Komponenten statt Richtungen interpolieren: Zwischen 350° und 10° liegt 0°, nicht 180°
+        const windU = Utils.linearInterpolate(heights, uComponents, elevation + exitAltitude);
+        const windV = Utils.linearInterpolate(heights, vComponents, elevation + exitAltitude);
 
         const tasMps = aircraftSpeedTAS * CONVERSIONS.KNOTS_TO_MPS;
-        const windToRad = (windDirAtExit + 180) * Math.PI / 180;
-        const windU = windSpeedMpsAtExit * Math.sin(windToRad);
-        const windV = windSpeedMpsAtExit * Math.cos(windToRad);
         const headingRad = jumpRunDirection * Math.PI / 180;
         const tasU = tasMps * Math.sin(headingRad);
         const tasV = tasMps * Math.cos(headingRad);
@@ -919,9 +919,7 @@ export function calculateFreeFall(weatherData, exitAltitude, openingAltitude, in
     const throwDirection = jumpRunDirection;
 
     // --- 6. Abdrift-Vektor (Drift) durch Wind berechnen ---
-    const uComponents = interpolatedData.map(d => -Utils.convertWind(d.spd, 'm/s', 'km/h') * Math.sin(d.dir * Math.PI / 180));
-    const vComponents = interpolatedData.map(d => -Utils.convertWind(d.spd, 'm/s', 'km/h') * Math.cos(d.dir * Math.PI / 180));
-    const meanWind = Utils.calculateMeanWind(interpolatedData.map(d => d.height), uComponents, vComponents, elevation + openingAltitude, elevation + exitAltitude);
+    const meanWind = Utils.calculateMeanWind(heights, uComponents, vComponents, elevation + openingAltitude, elevation + exitAltitude);
 
     if (!meanWind) {
         Utils.handleError(I18n.t('planner.freefall_mean_wind_calculation_failed'));

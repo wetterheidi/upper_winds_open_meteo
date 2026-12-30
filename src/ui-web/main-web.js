@@ -542,23 +542,9 @@ export async function updateToCurrentHour() {
     }
 
     try {
-        await weatherManager.fetchWeatherForLocation(AppState.lastLat, AppState.lastLng, null, false);
-        console.log('Weather data fetched for current hour');
-
-        const currentHour = weatherManager.findCurrentTimeIndex(AppState.weatherData);
-        slider.value = currentHour;
-        console.log(`Set slider to current time index: ${currentHour}`);
-
-        await displayManager.updateWeatherDisplay(currentHour, 'weather-table-container', 'selectedTime');        if (AppState.lastAltitude !== 'N/A') {
-            calculateMeanWind();
-        }
-        if (Settings.state.userSettings.calculateJump && Settings.state.isCalculateJumpUnlocked) {
-            debouncedCalculateJump();
-            JumpPlanner.calculateCutAway();
-            if (Settings.state.userSettings.showJumpRunTrack) {
-                displayManager.updateJumpRunTrackDisplay();
-            }
-        }
+        const newWeatherData = await weatherManager.fetchWeatherForLocation(AppState.lastLat, AppState.lastLng, null);
+        if (!newWeatherData) return; // Fehler ist bereits gemeldet
+        await updateUIWithNewWeatherData(newWeatherData); // stellt den Slider auf die aktuelle Stunde
         console.log('Updated all displays for current hour');
     } catch (error) {
         console.error('Error updating to current hour:', error);
@@ -2150,8 +2136,9 @@ function setupAppEventListeners() {
 
             // Prüfen, ob Wetterdaten vorhanden sind und eine Zeitachse existiert
             if (AppState.weatherData && AppState.weatherData.time && AppState.weatherData.time.length > 0) {
-                // Datum des ersten Zeitstempels der aktuellen Daten holen
-                const firstDataTime = DateTime.fromISO(AppState.weatherData.time[0], { zone: 'utc' }).startOf('day');
+                // Tag des letzten Abrufs. Der erste Zeitstempel taugt dafür nicht: Je nach Modelllauf
+                // beginnen auch frische Daten am Vortag.
+                const loadedDay = DateTime.fromMillis(AppState.weatherLoadedAt ?? Date.now(), { zone: 'utc' }).startOf('day');
                 // Aktuelles UTC-Datum holen
                 const currentUtcDay = DateTime.utc().startOf('day');
 
@@ -2159,10 +2146,10 @@ function setupAppEventListeners() {
                 const historicalPicker = document.getElementById('historicalDatePicker');
                 const isHistoricalDateSelected = historicalPicker && historicalPicker.value !== '';
 
-                console.log(`[App Visibility] First data date: ${firstDataTime.toISO()}, Current UTC date: ${currentUtcDay.toISO()}, Historical selected: ${isHistoricalDateSelected}`);
+                console.log(`[App Visibility] Loaded on: ${loadedDay.toISO()}, Current UTC date: ${currentUtcDay.toISO()}, Historical selected: ${isHistoricalDateSelected}`);
 
-                // WENN: Die Daten von einem vergangenen Tag sind UND kein historisches Datum explizit gewählt wurde
-                if (firstDataTime < currentUtcDay && !isHistoricalDateSelected) {
+                // WENN: Die Daten an einem vergangenen Tag geladen wurden UND kein historisches Datum explizit gewählt wurde
+                if (loadedDay < currentUtcDay && !isHistoricalDateSelected && AppState.lastDataSource !== 'custom-profile') {
                     console.log('[App Visibility] Weather data is outdated and no historical date is selected. Refreshing to current forecast...');
                     Utils.handleMessage(I18n.t('messages.refresh_in_progress')); // Info für den Nutzer
 
@@ -2175,12 +2162,15 @@ function setupAppEventListeners() {
 
                     // Prüfen, ob eine Position vorhanden ist
                     if (AppState.lastLat != null && AppState.lastLng != null) {
+                        // Einen gewählten Zeitpunkt in der Zukunft beibehalten
+                        const selectedTime = AppState.weatherData.time[getSliderValue()];
+                        const timeToKeep = selectedTime?.substring(0, 13) > new Date().toISOString().substring(0, 13) ? selectedTime : null;
                         try {
                             // Wetterdaten für den aktuellen Tag neu laden (null als Zeitstempel übergeben)
                             const newWeatherData = await weatherManager.fetchWeatherForLocation(AppState.lastLat, AppState.lastLng, null);
                             if (newWeatherData) {
                                 // UI komplett mit den neuesten Daten aktualisieren (lässt Slider auf aktueller Stunde starten)
-                                await updateUIWithNewWeatherData(newWeatherData);
+                                await updateUIWithNewWeatherData(newWeatherData, timeToKeep);
                                 Utils.handleMessage(I18n.t('messages.refresh_successful'));
                             } else {
                                 Utils.handleError(I18n.t('messages.refresh_failed'));
@@ -2325,6 +2315,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         AppState.lastLat = lat;
         AppState.lastLng = lng;
 
+        const isCurrent = () => AppState.lastLat === lat && AppState.lastLng === lng;
         const loadingElement = document.getElementById('loading');
         if (loadingElement) loadingElement.style.display = 'block';
 
@@ -2334,9 +2325,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             const newWeatherData = await weatherManager.fetchWeatherForLocation(lat, lng, currentTimeToPreserve);
 
+            // Inzwischen wurde ein anderer DIP gewählt: dessen Auswahl zeichnet selbst
+            if (!isCurrent()) return;
+
             // Marker (und damit AppState.lastAltitude) vor dem Zeichnen setzen: Tabelle und
             // Sprungberechnung brauchen die Geländehöhe des neuen DIP, nicht die des alten.
             await mapManager.createOrUpdateMarker(lat, lng);
+            if (!isCurrent()) return;
 
             if (newWeatherData) {
                 // Prüfen, ob das Event vom initialen Laden der Seite kommt.
@@ -2396,7 +2391,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             console.error('Fehler beim Verarbeiten von "location:selected":', error);
             displayError(I18n.t('messages.location_selection_failed', { error: error.message }));
         } finally {
-            if (loadingElement) loadingElement.style.display = 'none';
+            if (loadingElement && isCurrent()) loadingElement.style.display = 'none';
         }
     });
 

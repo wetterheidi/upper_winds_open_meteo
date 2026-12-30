@@ -528,8 +528,8 @@ describe('jumpPlanner.js', () => {
             // Präzise Mock-Werte, um ein konsistentes Ergebnis zu gewährleisten
             Utils.calculateTAS.mockReturnValue(108.1); // TAS für 4000m
             Utils.linearInterpolate
-                .mockReturnValueOnce(250) // windDirAtExit
-                .mockReturnValueOnce(20); // windSpeedKmhAtExit
+                .mockReturnValueOnce(-20 * Math.sin(250 * Math.PI / 180)) // u am Exit (250°, 20 m/s)
+                .mockReturnValueOnce(-20 * Math.cos(250 * Math.PI / 180)); // v am Exit
             Utils.calculateMeanWind.mockReturnValue([270, 15, 15, 0]); // Westwind @ 15 m/s
 
             // 2. Erwartete Werte berechnen

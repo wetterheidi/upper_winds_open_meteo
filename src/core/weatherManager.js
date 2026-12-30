@@ -14,7 +14,7 @@ import { I18n } from './i18n.js';
 import { fetchSoundingFallback } from './soundingManager.js';
 import { MODEL_LEVEL_ELIGIBLE, fetchModelLevelData, fetchIconRunMeta } from './modelLevelManager.js';
 import {
-    OM_PUBLIC, ICON_SERVERS, hostOf, fetchJsonFromServers, hasValuesFromNow,
+    fetchDemElevation, OM_PUBLIC, ICON_SERVERS, hostOf, fetchJsonFromServers, hasValuesFromNow,
     isPublicUnreachable, markPublicUnreachable, markPublicReachable, isNetworkError,
 } from './openMeteoServers.js';
 import { CUSTOM_PROFILE_MODEL_ID, hasCustomProfile, getCustomProfileWeatherData } from './customProfileManager.js';
@@ -81,14 +81,14 @@ export function analyzeCloudLayers(weatherData) {
 const _fmtRun = (initSec) => new Date(initSec * 1000).toISOString().replace('T', ' ').substring(0, 16) + 'Z';
 
 /**
- * Setzt AppState.lastModelRun auf den Lauf von `dataServer`, falls die Laufinfo bisher
+ * Setzt state.lastModelRun auf den Lauf von `dataServer`, falls die Laufinfo bisher
  * von einem anderen Server stammt. Fehler sind unkritisch (Anzeige bleibt dann stehen).
  */
-async function _syncRunInfo(dataServer, metaServer, dataset) {
+async function _syncRunInfo(dataServer, metaServer, dataset, state) {
     if (!metaServer || hostOf(dataServer) === hostOf(metaServer)) return;
     try {
         const { data } = await fetchJsonFromServers([dataServer], `/data/${dataset}/static/meta.json`, { timeoutMs: 10000 });
-        if (Number.isFinite(data.last_run_initialisation_time)) AppState.lastModelRun = _fmtRun(data.last_run_initialisation_time);
+        if (Number.isFinite(data.last_run_initialisation_time)) state.lastModelRun = _fmtRun(data.last_run_initialisation_time);
     } catch { /* Laufinfo bleibt beim bisherigen Wert */ }
 }
 
@@ -164,7 +164,8 @@ const _modelLabel = (model) => model.replace(/_/g, ' ').toUpperCase();
  * gespeicherte Einstellung bleibt, sodass nach der Erholung von api.open-meteo.com
  * wieder das gewünschte Modell geladen wird) und meldet den Wechsel.
  */
-function _announceIconFallback(fromModel, toModel) {
+function _announceIconFallback(fromModel, toModel, load) {
+    if (!load.isCurrent()) return;
     const select = document.getElementById('modelSelect');
     if (select) {
         if (![...select.options].some((o) => o.value === toModel)) {
@@ -175,7 +176,7 @@ function _announceIconFallback(fromModel, toModel) {
         }
         select.value = toModel;
     }
-    AppState.modelFallbackFrom = fromModel;
+    load.state.modelFallbackFrom = fromModel;
     Utils.handleMessage(I18n.t('messages.public_api_icon_fallback', { from: _modelLabel(fromModel), to: _modelLabel(toModel) }));
 }
 
@@ -185,7 +186,7 @@ function _announceIconFallback(fromModel, toModel) {
  * @returns {Promise<object>} weatherData
  * @throws {Error} name 'TimeoutError', wenn auch kein ICON-Modell lieferbar ist.
  */
-async function _loadIconFallback(lat, lon, failedModel) {
+async function _loadIconFallback(lat, lon, failedModel, load) {
     const candidates = (await probeIconCoverage(lat, lon)).filter((m) => m !== failedModel);
     for (const model of candidates) {
         try {
@@ -198,12 +199,12 @@ async function _loadIconFallback(lat, lon, failedModel) {
                 metaServer = server;
             } catch { /* Fenster ab jetzt */ }
             const { startDateStr, endDateStr } = _forecastWindow(model, runInit);
-            const data = await fetchModelLevelData(lat, lon, model, startDateStr, endDateStr);
-            AppState.lastModelRun = Number.isFinite(runInit) ? _fmtRun(runInit) : 'N/A';
-            AppState.lastDataSource = 'model-level';
-            await _syncRunInfo(`https://${AppState.lastDataServer.host}`, metaServer, dataset);
+            const data = await fetchModelLevelData(lat, lon, model, startDateStr, endDateStr, load.state);
+            load.state.lastModelRun = Number.isFinite(runInit) ? _fmtRun(runInit) : 'N/A';
+            load.state.lastDataSource = 'model-level';
+            await _syncRunInfo(`https://${load.state.lastDataServer.host}`, metaServer, dataset, load.state);
             console.warn(`[weatherManager] ${failedModel} nicht ladbar (api.open-meteo.com), stattdessen ${model} vom ICON-Server.`);
-            _announceIconFallback(failedModel, model);
+            _announceIconFallback(failedModel, model, load);
             return data;
         } catch (e) {
             console.warn(`[weatherManager] ICON-Ausweichmodell ${model} nicht ladbar:`, e.message);
@@ -223,19 +224,45 @@ async function _loadIconFallback(lat, lon, failedModel) {
  *        Track-Ladefunktion genutzt, damit auch Tracks vom selben Tag historische Daten laden.
  * @returns {Promise<object|null>} Ein Promise, das zum 'hourly' Wetterdatenobjekt auflöst, oder null bei einem Fehler.
  */
-export async function fetchWeatherForLocation(lat, lng, currentTime = null, historicalDateOverride = null) {
+export function fetchWeatherForLocation(lat, lng, currentTime = null, historicalDateOverride = null) {
+    const id = ++latestLoadId;
+    const load = { isCurrent: () => id === latestLoadId, state: {} };
+    latestLoad = _loadWeather(lat, lng, currentTime, historicalDateOverride, load).then((weatherData) => {
+        // Von einem neueren Abruf überholt: dessen Ergebnis liefern, das eigene verwerfen
+        if (!load.isCurrent()) return latestLoad;
+        if (weatherData) {
+            Object.assign(AppState, load.state, { weatherData, weatherLoadedAt: Date.now() });
+            AppState.cloudThresholds = analyzeCloudLayers(weatherData);
+        }
+        return weatherData;
+    });
+    return latestLoad;
+}
+
+/** Laufende Nummer und Ergebnis des jüngsten Abrufs (s. fetchWeatherForLocation). */
+let latestLoadId = 0;
+let latestLoad = null;
+
+/**
+ * @param {{isCurrent: function(): boolean, state: object}} load - Der Abruf. `state` sammelt die
+ *        AppState-Felder, die zu den Daten gehören (Level, Modelllauf, Quelle ...). Sie werden erst
+ *        zusammen mit dem Ergebnis übernommen, damit alte Daten nie mit neuen Leveln gezeichnet werden.
+ * @private
+ */
+async function _loadWeather(lat, lng, currentTime, historicalDateOverride, load) {
     console.log('[weatherManager] Starting full weather fetch for location:', { lat, lng });
 
     // Ein neuer Wetterdaten-Abruf entwertet einen zuvor gesetzten manuellen QFE-Kalibrierungs-Offset
     // (der bezog sich auf den zuvor geladenen Modelllauf/Standort).
     Utils.clearQfeCalibration();
-    AppState.modelFallbackFrom = null;
+    load.state.modelFallbackFrom = null;
 
     // Gewünschtes Modell vor dem Neuaufbau der Auswahl merken (für den ICON-Ausweichfall)
     const wantedModel = document.getElementById('modelSelect')?.value || Settings.state.userSettings.model;
 
     // 1. Prüfen, welche Modelle verfügbar sind
     const { models: availableModels, degraded } = await checkAvailableModels(lat, lng);
+    if (!load.isCurrent()) return null;
     // Ein importiertes Eigenes Profil bleibt wählbar, solange es geladen ist
     if (hasCustomProfile()) {
         availableModels.push(CUSTOM_PROFILE_MODEL_ID);
@@ -252,12 +279,11 @@ export async function fetchWeatherForLocation(lat, lng, currentTime = null, hist
     // sichtbar auf das feinste ICON-Modell vom eigenen Server wechseln.
     if (degraded && WEATHER_MODELS.LIST.includes(wantedModel) && !availableModels.includes(wantedModel)) {
         const iconModel = ICON_FALLBACK_ORDER.find((m) => availableModels.includes(m));
-        if (iconModel) _announceIconFallback(wantedModel, iconModel);
+        if (iconModel) _announceIconFallback(wantedModel, iconModel, load);
     }
 
     // 3. Die eigentlichen Wetterdaten für das aktuell ausgewählte Modell abrufen
-    const weatherData = await fetchWeather(lat, lng, currentTime, historicalDateOverride);
-    return weatherData;
+    return fetchWeather(lat, lng, currentTime, historicalDateOverride, load);
 }
 
 /**
@@ -269,15 +295,14 @@ export async function fetchWeatherForLocation(lat, lng, currentTime = null, hist
  */
 export function findTimeIndex(weatherData, isoTime) {
     if (!weatherData?.time?.length || !isoTime) return 0;
-    const targetPrefix = isoTime.substring(0, 13); // "YYYY-MM-DDTHH"
+    const toHour = (iso) => Date.parse(`${iso.substring(0, 13)}:00Z`); // "YYYY-MM-DDTHH", immer UTC
+    const target = toHour(isoTime);
     let bestIndex = 0;
     let bestDiff = Infinity;
-    for (let i = 0; i < weatherData.time.length; i++) {
-        const diff = Math.abs(weatherData.time[i].substring(0, 13).localeCompare(targetPrefix));
+    weatherData.time.forEach((time, i) => {
+        const diff = Math.abs(toHour(time) - target);
         if (diff < bestDiff) { bestDiff = diff; bestIndex = i; }
-        // Exakter Treffer
-        if (weatherData.time[i].substring(0, 13) === targetPrefix) return i;
-    }
+    });
     return bestIndex;
 }
 
@@ -379,8 +404,7 @@ export function interpolateWeatherData(weatherData, sliderIndex, interpStep, bas
     let dirData = validPressureLevels.map(hPa => weatherData[`wind_direction_${hPa}hPa`][sliderIndex]);
 
     // Deduplizierung: Einträge entfernen, wo die Höhe nicht streng monoton steigt.
-    // Ursache: _closestLevel() kann für zwei Referenz-Druckniveaus dasselbe Sounding-Level
-    // zurückgeben → identische geopotential_height → Division durch 0 in linearInterpolate.
+    // Zwei gleiche Höhen führten in linearInterpolate zu einer Division durch 0.
     {
         const toKeep = heightData.map((h, i) => i === 0 || h > heightData[i - 1]);
         if (toKeep.includes(false)) {
@@ -405,10 +429,14 @@ export function interpolateWeatherData(weatherData, sliderIndex, interpStep, bas
         return [];
     }
 
+    // Tatsächlicher Druck eines Levels zu dieser Stunde. Bei nativen Leveln (Modelllevel, Progtemp) ist
+    // der Schlüssel nur der gerundete Wert des ersten Zeitschritts, bei Druckflächen der Druck selbst.
+    const pressureOf = (key) => weatherData[`pressure_${key}hPa`]?.[sliderIndex] ?? key;
+
     // Der Bodenpunkt (s. u.) wird unten angefügt. Level, die trotzdem auf oder unter der Geländehöhe
     // liegen (Modellgrund tiefer als das Gelände am DIP), machten die Höhen nicht-monoton und
     // führten zu extrapolierten Fantasiewinden.
-    if (surfacePressure > Math.max(...validPressureLevels) && heightData.some(h => h <= baseHeight)) {
+    if (surfacePressure > Math.max(...validPressureLevels.map(pressureOf)) && heightData.some(h => h <= baseHeight)) {
         const aboveGround = heightData.map(h => h > baseHeight);
         const filt = (arr) => arr.filter((_, i) => aboveGround[i]);
         validPressureLevels = filt(validPressureLevels);
@@ -424,26 +452,31 @@ export function interpolateWeatherData(weatherData, sliderIndex, interpStep, bas
         heightData = filt(heightData);
     }
 
+    const pressures = validPressureLevels.map(pressureOf);
+
     let uComponents = spdData.map((spd, i) => -spd * Math.sin(dirData[i] * Math.PI / 180));
     let vComponents = spdData.map((spd, i) => -spd * Math.cos(dirData[i] * Math.PI / 180));
 
-    const lowestPressureLevel = Math.max(...validPressureLevels);
-    const hLowest = weatherData[`geopotential_height_${lowestPressureLevel}hPa`][sliderIndex];
-    if (surfacePressure > lowestPressureLevel && Number.isFinite(hLowest)) {
+    // Unterstes Level (Höhen und Drücke sind von unten nach oben sortiert)
+    const pLowest = pressures[0];
+    const hLowest = heightData[0];
+    const tempLowest = tempData[0];
+    const rhLowest = rhData[0];
+    if (surfacePressure > pLowest && Number.isFinite(hLowest)) {
         const interpStepInMeters = heightUnit === 'ft' ? interpStep * CONVERSIONS.FEET_TO_METERS : interpStep;
         const stepsBetween = Math.floor((hLowest - baseHeight) / interpStepInMeters);
 
         const uSurface = -weatherData.wind_speed_10m[sliderIndex] * Math.sin(weatherData.wind_direction_10m[sliderIndex] * Math.PI / 180);
         const vSurface = -weatherData.wind_speed_10m[sliderIndex] * Math.cos(weatherData.wind_direction_10m[sliderIndex] * Math.PI / 180);
-        const uLowest = uComponents[validPressureLevels.indexOf(lowestPressureLevel)];
-        const vLowest = vComponents[validPressureLevels.indexOf(lowestPressureLevel)];
+        const uLowest = uComponents[0];
+        const vLowest = vComponents[0];
 
         for (let i = stepsBetween - 1; i >= 1; i--) {
             const h = baseHeight + i * interpStepInMeters;
             if (h >= hLowest) continue;
             const fraction = (h - baseHeight) / (hLowest - baseHeight);
             const logPSurface = Math.log(surfacePressure);
-            const logPLowest = Math.log(lowestPressureLevel);
+            const logPLowest = Math.log(pLowest);
             const logP = logPSurface + fraction * (logPLowest - logPSurface);
             const p = Math.exp(logP);
 
@@ -456,9 +489,9 @@ export function interpolateWeatherData(weatherData, sliderIndex, interpStep, bas
             const dir = Utils.windDirection(u, v);
 
             heightData.unshift(h);
-            validPressureLevels.unshift(p);
-            tempData.unshift(Utils.linearInterpolate([baseHeight, hLowest], [weatherData.temperature_2m[sliderIndex], weatherData[`temperature_${lowestPressureLevel}hPa`][sliderIndex]], h));
-            rhData.unshift(Utils.linearInterpolate([baseHeight, hLowest], [weatherData.relative_humidity_2m[sliderIndex], weatherData[`relative_humidity_${lowestPressureLevel}hPa`][sliderIndex]], h));
+            pressures.unshift(p);
+            tempData.unshift(Utils.linearInterpolate([baseHeight, hLowest], [weatherData.temperature_2m[sliderIndex], tempLowest], h));
+            rhData.unshift(Utils.linearInterpolate([baseHeight, hLowest], [weatherData.relative_humidity_2m[sliderIndex], rhLowest], h));
             spdData.unshift(spd);
             dirData.unshift(dir);
             uComponents.unshift(u);
@@ -466,7 +499,7 @@ export function interpolateWeatherData(weatherData, sliderIndex, interpStep, bas
         }
 
         heightData.unshift(baseHeight);
-        validPressureLevels.unshift(surfacePressure);
+        pressures.unshift(surfacePressure);
         tempData.unshift(weatherData.temperature_2m[sliderIndex]);
         rhData.unshift(weatherData.relative_humidity_2m[sliderIndex]);
         spdData.unshift(weatherData.wind_speed_10m[sliderIndex]);
@@ -475,11 +508,11 @@ export function interpolateWeatherData(weatherData, sliderIndex, interpStep, bas
         vComponents.unshift(vSurface);
     }
 
-    const minPressureIndex = validPressureLevels.indexOf(Math.min(...validPressureLevels));
+    const minPressureIndex = pressures.indexOf(Math.min(...pressures));
     const maxHeightASL = heightData[minPressureIndex];
     const maxHeightAGL = maxHeightASL - baseHeight;
     if (maxHeightAGL <= 0 || isNaN(maxHeightAGL)) {
-        console.warn(`[DIAG3] Invalid maxHeight at sliderIndex=${sliderIndex} time=${weatherData.time[sliderIndex]}: maxHeightASL=${maxHeightASL} baseHeight=${baseHeight} minPressure=${validPressureLevels[minPressureIndex]} validLevels=${validPressureLevels.length} heightData[0]=${heightData[0]} heightData.last=${heightData[heightData.length-1]}`);
+        console.warn(`[DIAG3] Invalid maxHeight at sliderIndex=${sliderIndex} time=${weatherData.time[sliderIndex]}: maxHeightASL=${maxHeightASL} baseHeight=${baseHeight} minPressure=${pressures[minPressureIndex]} validLevels=${pressures.length} heightData[0]=${heightData[0]} heightData.last=${heightData[heightData.length-1]}`);
         return [];
     }
 
@@ -511,11 +544,10 @@ export function interpolateWeatherData(weatherData, sliderIndex, interpStep, bas
         }
 
         if (heightAGLInMeters === 0) {
-            const lowestAltitudePressureLevel = Math.max(...validPressureLevels);
-            let surfaceCloudCover = weatherData[`cloud_cover_${lowestAltitudePressureLevel}hPa`]?.[sliderIndex] ?? 'N/A';
-            // ICON-Modelllevel liefern am Boden keine Bewölkung: Wert des untersten
-            // Levels mit Bewölkung übernehmen (liegt nur ~10–20 m über Grund).
-            if (!Number.isFinite(surfaceCloudCover) && ccHeightData.length > 0) {
+            let surfaceCloudCover = 'N/A';
+            // Am Boden gibt es keine Bewölkungsangabe: Wert des untersten
+            // Levels mit Bewölkung übernehmen (bei Modellleveln nur ~10–20 m über Grund).
+            if (ccHeightData.length > 0) {
                 const lowestCcIndex = ccHeightData.indexOf(Math.min(...ccHeightData));
                 const lowestCc = ccValueData[lowestCcIndex];
                 if (Number.isFinite(lowestCc)) surfaceCloudCover = Number(lowestCc.toFixed(0));
@@ -532,8 +564,8 @@ export function interpolateWeatherData(weatherData, sliderIndex, interpStep, bas
                 dew: Utils.calculateDewpoint(weatherData.temperature_2m[sliderIndex], weatherData.relative_humidity_2m[sliderIndex])
             };
         } else {
-            const pressure = Utils.interpolatePressure(heightASLInMeters, validPressureLevels, heightData);
-            const windComponents = Utils.interpolateWindAtAltitude(heightASLInMeters, validPressureLevels, heightData, uComponents, vComponents);
+            const pressure = Utils.interpolatePressure(heightASLInMeters, pressures, heightData);
+            const windComponents = Utils.interpolateWindAtAltitude(heightASLInMeters, pressures, heightData, uComponents, vComponents);
             const spd = Utils.windSpeed(windComponents.u, windComponents.v);
             const dir = Utils.windDirection(windComponents.u, windComponents.v);
             const temp = Utils.linearInterpolate(heightData, tempData, heightASLInMeters);
@@ -605,7 +637,8 @@ export function interpolateWeatherData(weatherData, sliderIndex, interpStep, bas
  * @returns {Promise<object|null>} Das 'hourly' Objekt aus der API-Antwort oder null bei einem Fehler.
  * @private
  */
-async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride = null) {
+async function fetchWeather(lat, lon, currentTime, historicalDateOverride, load) {
+    const { state } = load;
     // Sende ein Event, damit die UI den Lade-Spinner anzeigen kann
     // Nachricht ist nun übersetzt
     document.dispatchEvent(new CustomEvent('loading:start', { detail: { message: I18n.t('common.fetching_weather') } }));
@@ -619,11 +652,12 @@ async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride
 
         // Eigenes Profil abfangen: importierte Daten statt Modelldaten (nichts wird gemischt)
         if (selectedModelValue === CUSTOM_PROFILE_MODEL_ID) {
-            return getCustomProfileWeatherData();
+            // Geländehöhe des neuen DIP: AppState.lastAltitude kann noch zum vorigen gehören
+            return getCustomProfileWeatherData(await fetchDemElevation(lat, lon) ?? AppState.lastAltitude, state);
         }
 
         // Level der zuvor geladenen Daten (Modelllevel, Progtemp, eigenes Profil) verwerfen
-        AppState.customPressureLevels = null;
+        state.customPressureLevels = null;
 
         const modelMap = WEATHER_MODELS.API_MAP;
         const modelApiIdentifierForMeta = modelMap[selectedModelValue] || selectedModelValue;
@@ -664,7 +698,7 @@ async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride
         if (isHistorical && targetDateForAPI) {
             baseUrl = API_URLS.HISTORICAL;
             startDateStr = endDateStr = targetDateForAPI.toFormat('yyyy-MM-dd');
-            AppState.lastModelRun = I18n.t('messages.historical_data_label');
+            state.lastModelRun = I18n.t('messages.historical_data_label');
         } else {
             // Normale Forecast-Logik zur Bestimmung des Zeitfensters
             let runInit = null;
@@ -683,9 +717,9 @@ async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride
                     ({ data: metaData, server: metaServer } = await fetchJsonFromServers([OM_PUBLIC], `/data/${modelApiIdentifierForMeta}/static/meta.json`, { timeoutMs: 10000 }));
                 }
                 runInit = metaData.last_run_initialisation_time;
-                AppState.lastModelRun = _fmtRun(runInit);
+                state.lastModelRun = _fmtRun(runInit);
             } catch (e) {
-                AppState.lastModelRun = "N/A";
+                state.lastModelRun = "N/A";
             }
             ({ startDateStr, endDateStr } = _forecastWindow(selectedModelValue, runInit, true));
         }
@@ -700,25 +734,25 @@ async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride
             try {
                 // Volles Modellfenster anfragen; liefert ein Server kürzer (z. B. der alte
                 // ICON-Global-Sonderserver nur ~36 h), schneidet fetchModelLevelData das leere Ende ab.
-                const levelData = await fetchModelLevelData(lat, lon, selectedModelValue, startDateStr, endDateStr);
-                AppState.lastDataSource = 'model-level';
+                const levelData = await fetchModelLevelData(lat, lon, selectedModelValue, startDateStr, endDateStr, state);
+                state.lastDataSource = 'model-level';
                 // Modelllauf vom tatsächlich liefernden Server anzeigen (ein Fallback-Server
                 // kann einen anderen Lauf geladen haben).
-                await _syncRunInfo(`https://${AppState.lastDataServer.host}`, metaServer, modelApiIdentifierForMeta);
+                await _syncRunInfo(`https://${state.lastDataServer.host}`, metaServer, modelApiIdentifierForMeta, state);
                 return levelData;
             } catch (e) {
                 console.warn(`[weatherManager] Modelllevel-Daten für ${selectedModelValue} nicht verfügbar, Fallback auf Progtemp bzw. Pressure-Level:`, e.message);
-                AppState.customPressureLevels = null;
+                state.customPressureLevels = null;
                 try {
-                    const soundingData = await fetchSoundingFallback(lat, lon, selectedModelValue, currentTime);
-                    Utils.handleMessage(I18n.t('messages.sounding_fallback', {
-                        run: AppState.lastModelRun,
+                    const soundingData = await fetchSoundingFallback(lat, lon, selectedModelValue, currentTime, state);
+                    if (load.isCurrent()) Utils.handleMessage(I18n.t('messages.sounding_fallback', {
+                        run: state.lastModelRun,
                         until: `${soundingData.time.at(-1).replace('T', ' ')}Z`,
                     }));
                     return soundingData;
                 } catch (soundingError) {
                     console.warn('[weatherManager] Kein Progtemp als Ersatz:', soundingError.message);
-                    AppState.customPressureLevels = null;
+                    state.customPressureLevels = null;
                 }
             }
         }
@@ -726,14 +760,14 @@ async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride
         // Druckflächen gibt es nur von der öffentlichen Instanz. Ist sie als ausgefallen
         // vorgemerkt, gar nicht erst anfragen, sondern auf ICON vom eigenen Server ausweichen.
         if (!isHistorical && isPublicUnreachable()) {
-            return await _loadIconFallback(lat, lon, selectedModelValue);
+            return await _loadIconFallback(lat, lon, selectedModelValue, load);
         }
 
-        AppState.lastDataSource = 'pressure-level';
-        AppState.lastDataServer = { host: new URL(baseUrl).host, fallback: false };
-        AppState.lastOrography = null;
+        state.lastDataSource = 'pressure-level';
+        state.lastDataServer = { host: new URL(baseUrl).host, fallback: false };
+        state.lastOrography = null;
         // Druckflächen kommen von der öffentlichen Instanz -- Modelllauf ggf. von dort nachziehen.
-        if (!isHistorical) await _syncRunInfo(OM_PUBLIC, metaServer, modelApiIdentifierForMeta);
+        if (!isHistorical) await _syncRunInfo(OM_PUBLIC, metaServer, modelApiIdentifierForMeta, state);
 
         const hourlyParams = "surface_pressure,temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,weather_code,cloud_cover_low,cloud_cover_mid,cloud_cover_high,temperature_1000hPa,relative_humidity_1000hPa,wind_speed_1000hPa,wind_direction_1000hPa,geopotential_height_1000hPa,cloud_cover_1000hPa,temperature_950hPa,relative_humidity_950hPa,wind_speed_950hPa,wind_direction_950hPa,geopotential_height_950hPa,cloud_cover_950hPa,temperature_925hPa,relative_humidity_925hPa,wind_speed_925hPa,wind_direction_925hPa,geopotential_height_925hPa,cloud_cover_925hPa,temperature_900hPa,relative_humidity_900hPa,wind_speed_900hPa,wind_direction_900hPa,geopotential_height_900hPa,cloud_cover_900hPa,temperature_850hPa,relative_humidity_850hPa,wind_speed_850hPa,wind_direction_850hPa,geopotential_height_850hPa,cloud_cover_850hPa,temperature_800hPa,relative_humidity_800hPa,wind_speed_800hPa,wind_direction_800hPa,geopotential_height_800hPa,cloud_cover_800hPa,temperature_700hPa,relative_humidity_700hPa,wind_speed_700hPa,wind_direction_700hPa,geopotential_height_700hPa,cloud_cover_700hPa,temperature_600hPa,relative_humidity_600hPa,wind_speed_600hPa,wind_direction_600hPa,geopotential_height_600hPa,cloud_cover_600hPa,temperature_500hPa,relative_humidity_500hPa,wind_speed_500hPa,wind_direction_500hPa,geopotential_height_500hPa,cloud_cover_500hPa,temperature_400hPa,relative_humidity_400hPa,wind_speed_400hPa,wind_direction_400hPa,geopotential_height_400hPa,cloud_cover_400hPa,temperature_300hPa,relative_humidity_300hPa,wind_speed_300hPa,wind_direction_300hPa,geopotential_height_300hPa,cloud_cover_300hPa,temperature_250hPa,relative_humidity_250hPa,wind_speed_250hPa,wind_direction_250hPa,geopotential_height_250hPa,cloud_cover_250hPa,temperature_200hPa,relative_humidity_200hPa,wind_speed_200hPa,wind_direction_200hPa,geopotential_height_200hPa,cloud_cover_200hPa";
         const url = `${baseUrl}?latitude=${lat}&longitude=${lon}&hourly=${hourlyParams}&models=${selectedModelValue}&start_date=${startDateStr}&end_date=${endDateStr}`;
@@ -744,7 +778,7 @@ async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride
             // Hängt/fehlt die öffentliche Instanz: vormerken und auf ICON ausweichen
             if (!isHistorical && isNetworkError(e)) {
                 markPublicUnreachable();
-                return await _loadIconFallback(lat, lon, selectedModelValue);
+                return await _loadIconFallback(lat, lon, selectedModelValue, load);
             }
             throw e;
         }
@@ -753,7 +787,7 @@ async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride
             // Überlastet (5xx) oder Rate-Limit (429): ICON vom eigenen Server ist davon unberührt
             if (!isHistorical && (response.status === 429 || response.status >= 500)) {
                 try {
-                    return await _loadIconFallback(lat, lon, selectedModelValue);
+                    return await _loadIconFallback(lat, lon, selectedModelValue, load);
                 } catch { /* ursprünglichen Fehler unten melden */ }
             }
             if (response.status === 429) {
@@ -774,6 +808,7 @@ async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride
 
     } catch (error) {
         console.error("[fetchWeather] Error:", error);
+        if (!load.isCurrent()) return null;
         let userMessage;
         if (error.name === 'TimeoutError' || error.name === 'AbortError') {
             userMessage = I18n.t('messages.api_timeout');
@@ -784,7 +819,7 @@ async function fetchWeather(lat, lon, currentTime = null, historicalDateOverride
         return null;
     } finally {
         // Sende ein Event, damit die UI den Lade-Spinner ausblenden kann
-        document.dispatchEvent(new CustomEvent('loading:stop'));
+        if (load.isCurrent()) document.dispatchEvent(new CustomEvent('loading:stop'));
     }
 }
 

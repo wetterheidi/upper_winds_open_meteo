@@ -791,6 +791,9 @@ export function updateCutAwayMarkerPopup(marker, lat, lng, open = false) {
     // Ruft die zentrale Funktion zum Aktualisieren von Popups auf
     updatePopupContent(marker, popupContent, open);
 }
+/** Nummer des jüngsten Aufrufs von createOrUpdateMarker. */
+let latestMarkerRequest = 0;
+
 /**
  * Erstellt einen neuen Hauptmarker (DIP) oder aktualisiert die Position eines bestehenden Markers.
  * Dies ist die zentrale Funktion, um den primären Auswahlpunkt auf der Karte zu setzen.
@@ -805,7 +808,9 @@ export async function createOrUpdateMarker(lat, lng) {
         console.error("MapManager: Ungültige Koordinaten:", { lat, lng });
         return;
     }
+    const request = ++latestMarkerRequest;
     const altitude = await Utils.getAltitude(lat, lng);
+    if (request !== latestMarkerRequest) return; // inzwischen wurde ein anderer DIP gesetzt
     if (AppState.currentMarker) {
         console.log("MapManager: Marker existiert, bewege ihn jetzt mit setLatLng.");
         AppState.currentMarker.setLatLng([lat, lng]);
