@@ -26,6 +26,9 @@ let startPromise = null;
 
 let gpsBufferAppStateListener = null;
 
+/** Beginn der laufenden Aufzeichnung (ms); ältere Punkte aus dem GPS-Puffer gehören nicht in den Track. */
+let recordingStartedAt = 0;
+
 /**
  * Startet die kontinuierliche Abfrage der GPS-Position des Geräts.
  * Verwendet das BackgroundGeolocation-Plugin für native Plattformen und navigator.geolocation als Fallback für Web.
@@ -223,6 +226,7 @@ export function startRecording(mode) {
     AppState.isManualRecording = mode === 'manual';
     AppState.isAutoRecording = mode === 'auto';
     AppState.recordedTrackPoints = [];
+    recordingStartedAt = Date.now();
     startPositionTracking();
     document.dispatchEvent(new CustomEvent('recording:changed'));
     return true;
@@ -306,6 +310,16 @@ export async function stopPositionTracking() {
 }
 
 /**
+ * Zieht die beim Bodenstart ermittelte Abweichung (Ellipsoid-/Geländehöhe) von der GPS-Höhe ab.
+ * @param {number|null} altitude
+ * @returns {number|null}
+ * @private
+ */
+function _correctAltitude(altitude) {
+    return altitude === null ? null : altitude - AppState.altitudeCorrectionOffset;
+}
+
+/**
  * Verarbeitet die eingehenden Positionsdaten. Diese Funktion wird gedebounced aufgerufen,
  * um die App bei hoher Frequenz von GPS-Updates nicht zu überlasten.
  * Sie berechnet Geschwindigkeit, Richtung, Sinkrate, glättet die Werte,
@@ -340,10 +354,7 @@ const debouncedPositionUpdate = Utils.debounce(async (position) => {
         }
     }
 
-    const correctedAltitude = (deviceAltitude !== null && AppState.altitudeCorrectionOffset !== 0)
-        ? deviceAltitude - AppState.altitudeCorrectionOffset
-        : deviceAltitude;
-
+    const correctedAltitude = _correctAltitude(deviceAltitude);
 
     const isFirstUpdate = !AppState.liveMarker;
     const accuracyThreshold = isFirstUpdate ? 500 : UI_DEFAULTS.GEOLOCATION_ACCURACY_THRESHOLD_M;
@@ -418,7 +429,8 @@ const debouncedPositionUpdate = Utils.debounce(async (position) => {
             lat: latitude,
             lng: longitude,
             ele: correctedAltitude,
-            time: DateTime.utc()
+            // GPS-Zeit wie im nativen Puffer, damit processGPSBuffer() doppelte Punkte erkennt
+            time: DateTime.fromMillis(position.timestamp || currentTime, { zone: 'utc' })
         });
 
         document.dispatchEvent(new CustomEvent('track:point_added'));
@@ -493,6 +505,7 @@ async function processGPSBuffer() {
             try {
                 const p = JSON.parse(line);
                 if (!p.lat || !p.lon || !p.time) continue;
+                if (p.time < recordingStartedAt) continue; // z. B. Steigflug vor der Aufzeichnung
 
                 // Deduplizierung: Zeitstempel bereits im Track vorhanden? (±500 ms)
                 const alreadyExists = AppState.recordedTrackPoints.some(
@@ -504,7 +517,7 @@ async function processGPSBuffer() {
                     AppState.recordedTrackPoints.push({
                         lat: p.lat,
                         lng: p.lon,
-                        ele: p.alt ?? null,
+                        ele: _correctAltitude(p.alt ?? null),
                         time: DateTime.fromMillis(p.time, { zone: 'utc' })
                     });
                     added++;

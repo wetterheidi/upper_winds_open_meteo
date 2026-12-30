@@ -6,11 +6,12 @@ const cap = vi.hoisted(() => ({
     BackgroundGeolocation: {}, TrackingWakeLock: {},
 }));
 const saveRecordedTrack = vi.hoisted(() => vi.fn());
+const buffer = vi.hoisted(() => ({ data: null, resume: null }));
 vi.mock('./capacitor-adapter.js', () => ({ getCapacitor: async () => cap }));
 vi.mock('./trackManager.js', () => ({ saveRecordedTrack }));
 vi.mock('../ui-mobile/ui.js', () => ({ showDisclosureModal: vi.fn() }));
-vi.mock('@capacitor/app', () => ({ App: { addListener: async () => ({ remove() { } }) } }));
-vi.mock('@capacitor/filesystem', () => ({ Filesystem: { readFile: async () => { throw new Error('File does not exist'); } }, Directory: {}, Encoding: {} }));
+vi.mock('@capacitor/app', () => ({ App: { addListener: async (_, cb) => { buffer.resume = cb; return { remove() { } }; } } }));
+vi.mock('@capacitor/filesystem', () => ({ Filesystem: { readFile: async () => { if (!buffer.data) throw new Error('File does not exist'); return { data: buffer.data }; }, deleteFile: async () => { buffer.data = null; } }, Directory: {}, Encoding: {} }));
 
 import { AppState } from './state.js';
 import { Settings } from './settings.js';
@@ -111,5 +112,27 @@ describe('Aufzeichnung', () => {
         expect(AppState.isManualRecording).toBe(true);
         stopRecording();
         expect(saveRecordedTrack).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('Punkte aus dem Android-Hintergrundpuffer', () => {
+    it('erhalten dieselbe Höhenkorrektur, ohne Doppelte und ohne Steigflug vor der Aufzeichnung', async () => {
+        const marker = { addTo() { return this; }, setLatLng() { }, setIcon() { } };
+        vi.stubGlobal('L', { marker: () => marker, circle: () => marker, divIcon: () => ({}) });
+        Object.assign(AppState, { map: { distance: () => 0, removeLayer() { } }, lastAltitude: 600, altitudeCorrectionPerformed: false, altitudeCorrectionOffset: 0 });
+        startRecording('manual');
+        await addRequested(1);
+        pendingAdds[0]();
+        await startPositionTracking();
+        const onLocation = cap.BackgroundGeolocation.addWatcher.mock.calls[0][1];
+        const gpsTime = Date.now() + 2000; // weicht von der Empfangszeit ab
+        onLocation({ latitude: 48, longitude: 11, accuracy: 5, altitude: 648, time: gpsTime });
+        await vi.waitFor(() => expect(AppState.recordedTrackPoints).toHaveLength(1));
+
+        const line = (time, alt) => JSON.stringify({ lat: 48, lon: 11, alt, time });
+        buffer.data = [line(gpsTime - 60000, 3048), line(gpsTime, 648), line(gpsTime + 1000, 658), line(gpsTime + 2000, null)].join('\n');
+        await buffer.resume({ isActive: true });
+
+        expect(AppState.recordedTrackPoints.map(p => p.ele)).toEqual([600, 610, null]);
     });
 });
