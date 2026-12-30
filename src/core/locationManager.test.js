@@ -26,7 +26,7 @@ vi.mock('./locationManager.js', async (importOriginal) => {
 });
 
 // Die Imports müssen NACH dem Mock erfolgen.
-import { parseQueryAsCoordinates, getCoordHistory, saveCoordHistory } from './locationManager.js';
+import { parseQueryAsCoordinates, getCoordHistory, saveCoordHistory, addCoordToHistory } from './locationManager.js';
 
 // Mocken der 'mgrs' Bibliothek
 vi.mock('mgrs', () => ({
@@ -44,6 +44,24 @@ describe('locationManager.js', () => {
     beforeEach(() => {
         // Bereinigt den Store vor jedem Test für saubere Testbedingungen
         localStorage.clear();
+    });
+
+    describe('addCoordToHistory(..)', () => {
+        const home = { lat: 48.1, lng: 11.5, label: 'Mein Platz', isFavorite: true, isHomeDZ: true, timestamp: 1 };
+
+        it('behält Home DZ, Favorit und Namen bei erneuter Auswahl', () => {
+            saveCoordHistory([home]);
+            addCoordToHistory(48.1, 11.5, 'Suchtreffer');
+            expect(getCoordHistory()).toHaveLength(1);
+            expect(getCoordHistory()[0]).toMatchObject({ label: 'Mein Platz', isFavorite: true, isHomeDZ: true });
+        });
+
+        it('verdrängt eine Home DZ ohne Favoritenstatus nicht aus dem Verlauf', () => {
+            saveCoordHistory([{ ...home, isFavorite: false }]);
+            for (let i = 0; i < 7; i++) addCoordToHistory(50 + i, 8, `Ort ${i}`);
+            expect(getCoordHistory()).toHaveLength(6);
+            expect(getCoordHistory().filter(e => e.isHomeDZ)).toHaveLength(1);
+        });
     });
 
     describe('parseQueryAsCoordinates(..)', () => {

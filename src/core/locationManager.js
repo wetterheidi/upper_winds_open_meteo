@@ -240,15 +240,24 @@ export function addCoordToHistory(lat, lng, label, isFavorite = false) {
     const newLat = parseFloat(lat.toFixed(5));
     const newLng = parseFloat(lng.toFixed(5));
 
-    history = history.filter(entry => Math.abs(entry.lat - newLat) > 0.001 || Math.abs(entry.lng - newLng) > 0.001);
+    const isSamePlace = (entry) => Math.abs(entry.lat - newLat) <= 0.001 && Math.abs(entry.lng - newLng) <= 0.001;
+    const replaced = history.filter(isSamePlace);
+    const favorite = replaced.find(entry => entry.isFavorite);
+    history = history.filter(entry => !isSamePlace(entry));
 
-    history.unshift({ lat: newLat, lng: newLng, label: label, isFavorite: isFavorite, timestamp: Date.now() });
+    // Home-DZ- und Favoriten-Status (samt eigenem Namen) des ersetzten Eintrags behalten
+    history.unshift({
+        lat: newLat,
+        lng: newLng,
+        label: favorite?.label ?? label,
+        isFavorite: isFavorite || !!favorite,
+        isHomeDZ: replaced.some(entry => entry.isHomeDZ),
+        timestamp: Date.now()
+    });
 
-    // Begrenze den Verlauf auf 5 Einträge (Favoriten ausgenommen)
-    const favorites = history.filter(e => e.isFavorite);
-    const nonFavorites = history.filter(e => !e.isFavorite).slice(0, 5);
-
-    saveCoordHistory([...favorites, ...nonFavorites]);
+    // Begrenze den Verlauf auf 5 Einträge (Favoriten und Home DZ ausgenommen)
+    const isKept = (entry) => entry.isFavorite || entry.isHomeDZ;
+    saveCoordHistory([...history.filter(isKept), ...history.filter(e => !isKept(e)).slice(0, 5)]);
 }
 
 /**

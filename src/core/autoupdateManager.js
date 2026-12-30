@@ -3,6 +3,7 @@ import { Settings } from './settings.js';
 import { Utils } from './utils.js';
 import { I18n } from './i18n.js';
 import { isCustomProfileSelected } from './customProfileManager.js';
+import { findCurrentTimeIndex } from './weatherManager.js';
 
 /**
  * Startet den Intervall-Timer für die automatische Aktualisierung.
@@ -36,6 +37,23 @@ function startAutoupdate() {
     }, 60 * 1000);
 
     Utils.handleMessage(I18n.t('autoupdate.enabled'));
+}
+
+/**
+ * Entscheidet bei einem 'autoupdate:tick', ob neu geladen werden muss: wenn der Slider nicht
+ * auf der aktuellen Stunde steht oder Autoupdate gerade eingeschaltet wurde.
+ * @param {boolean} isInitialTick
+ * @returns {boolean}
+ */
+export function isAutoupdateDue(isInitialTick) {
+    if (!Settings.state.userSettings.autoupdate) return false;
+    if (AppState.lastLat == null || AppState.lastLng == null) return false; // Standort wird noch ermittelt
+    if (!AppState.weatherData) return !isInitialTick; // beim App-Start läuft der erste Abruf noch
+    const slider = document.getElementById('timeSlider');
+    if (!slider) return false;
+    // Index statt Uhrzeit vergleichen: Die Daten beginnen nicht immer heute um 00 UTC
+    const currentIndex = Math.min(findCurrentTimeIndex(AppState.weatherData), Number(slider.max));
+    return isInitialTick || Number(slider.value) !== currentIndex;
 }
 
 /**

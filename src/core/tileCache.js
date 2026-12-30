@@ -147,10 +147,10 @@ export const TileCache = {
 
     /**
      * Löscht Kacheln, die älter als eine bestimmte Anzahl von Tagen sind.
-     * @param {number} [maxAgeDays=CACHE_DEFAULTS.MAX_AGE_DAYS] - Das maximale Alter der Kacheln in Tagen.
+     * @param {number} [maxAgeDays=CACHE_DEFAULTS.TILE_MAX_AGE_DAYS] - Das maximale Alter der Kacheln in Tagen.
      * @returns {Promise<{deletedCount: number, deletedSizeMB: number}>}
      */
-    async clearOldTiles(maxAgeDays = CACHE_DEFAULTS.MAX_AGE_DAYS) {
+    async clearOldTiles(maxAgeDays = CACHE_DEFAULTS.TILE_MAX_AGE_DAYS) {
         if (!this.db) await this.init();
         const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
         return new Promise((resolve, reject) => {
@@ -439,6 +439,8 @@ export async function cacheTilesForDIP({ map, lastLat, lastLng, baseMaps, onProg
 
                     const cachedBlob = await TileCache.getTile(normalizedUrl).catch(() => null);
                     if (cachedBlob) {
+                        // Zeitstempel erneuern, sonst löscht clearOldTiles die noch gebrauchte Kachel
+                        await TileCache.storeTile(normalizedUrl, cachedBlob).catch(() => false);
                         successCount++;
                     } else {
                         const result = await cacheTileWithRetry(url);

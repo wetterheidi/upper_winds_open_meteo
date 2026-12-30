@@ -10,7 +10,7 @@ A web and mobile application for visualizing upper-level winds and atmospheric d
 - **Location Search & Favorites:** Search locations by name (Open-Meteo Geocoding) or coordinates. Save locations as favorites with custom names, and set a "Home DZ".
 - **POI Search:** Search for nearby dropzones and parachuting-related points of interest using the Overpass API.
 - **Map Tools:** Includes controls for zoom, a scale bar, and a full measurement suite (leaflet-geoman) for distances, radii, and bearings.
-- **Offline Capability:** Map tiles are cached using IndexedDB for offline use. Cache settings (radius, zoom levels) are customizable. Improved offline indicators and messages.
+- **Offline Capability:** Map tiles are cached using IndexedDB for offline use. Cache settings (radius, zoom levels) are customizable. Tiles not used for 7 days (3 days above 500 MB) are removed at the next online start. Improved offline indicators and messages.
 - **Responsive Design:** Available as an optimized web app and a mobile-dedicated version leveraging native capabilities via Capacitor.
 - **Dark Mode:** Includes a theme toggle for switching between light and dark modes, automatically adjusting base maps.
 

@@ -518,7 +518,7 @@ export async function updateToCurrentHour() {
     if (AppState.lastLat == null || AppState.lastLng == null) {
         console.warn('No location selected, cannot update weather data');
         Utils.handleError(I18n.t('autoupdate.no_location_error'));
-        stopAutoupdate();
+        AutoupdateManager.stopAutoupdate();
         document.getElementById('autoupdateCheckbox').checked = false;
         Settings.state.userSettings.autoupdate = false;
         Settings.save();
@@ -528,7 +528,7 @@ export async function updateToCurrentHour() {
     if (!navigator.onLine) {
         console.warn('Cannot update weather data: offline');
         Utils.handleError(I18n.t('autoupdate.offline_error'));
-        stopAutoupdate();
+        AutoupdateManager.stopAutoupdate();
         document.getElementById('autoupdateCheckbox').checked = false;
         Settings.state.userSettings.autoupdate = false;
         Settings.save();
@@ -2396,23 +2396,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     document.addEventListener('autoupdate:tick', async (event) => {
-        // Nur reagieren, wenn Autoupdate in den Settings auch wirklich aktiv ist
-        if (!Settings.state.userSettings.autoupdate) {
-            return;
-        }
-
-        const now = new Date();
-        const slider = document.getElementById('timeSlider');
-        if (!slider) return;
-
-        const currentUtcHour = now.getUTCHours();
-        const sliderHour = parseInt(slider.value, 10);
-
-        // Nur updaten, wenn sich die Stunde geändert hat, oder beim allerersten Start des Timers
-        if (currentUtcHour !== sliderHour || event.detail.isInitialTick) {
-            console.log(`[App] Autoupdate triggered. Current Hour: ${currentUtcHour}, Slider Hour: ${sliderHour}`);
-            await updateToCurrentHour();
-        }
+        if (AutoupdateManager.isAutoupdateDue(event.detail.isInitialTick)) await updateToCurrentHour();
     });
 
     document.addEventListener('ui:lockStateChanged', updateLockStatesUI);

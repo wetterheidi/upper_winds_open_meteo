@@ -3,7 +3,7 @@
 import { AppState } from '../core/state.js';
 import { Settings } from '../core/settings.js';
 import { Utils } from '../core/utils.js';
-import { TileCache } from '../core/tileCache.js';
+import { TileCache, cacheTilesForDIP } from '../core/tileCache.js';
 import { updateOfflineIndicator, isMobileDevice, displayWarning } from './ui.js';
 //import './public/vendor/Leaflet.PolylineMeasure.js'; // Pfad ggf. anpassen
 import { UI_DEFAULTS, ICON_URLS, ENSEMBLE_VISUALIZATION } from '../core/constants.js'; // Importiere UI-Defaults
@@ -643,19 +643,8 @@ export function clearHarpMarker() {
             console.log('Switched Jump Master Line to DIP');
         }
         Settings.save();
-        // Update line if live tracking is active
-        if (AppState.liveMarker && AppState.currentMarker && AppState.lastLat !== null && AppState.lastLng !== null) {
-            const liveLatLng = AppState.liveMarker.getLatLng();
-            debouncedPositionUpdate({
-                coords: {
-                    latitude: liveLatLng.lat,
-                    longitude: liveLatLng.lng,
-                    accuracy: AppState.lastAccuracy,
-                    altitude: AppState.lastDeviceAltitude,
-                    altitudeAccuracy: AppState.lastAltitudeAccuracy
-                }
-            });
-        }
+        // Linie und Panel auf den DIP umstellen
+        document.dispatchEvent(new CustomEvent('ui:jumpMasterLineTargetChanged'));
     }
     Utils.handleMessage(I18n.t('messages.harp_cleared'));}
 /**
@@ -1496,8 +1485,9 @@ function _addStandardMapControls() {
             Settings.save();
         }
         AppState.hasTileErrorSwitched = false;
-        if (AppState.lastLat && AppState.lastLng && typeof cacheTilesForDIP === 'function') {
-            cacheTilesForDIP({ map: AppState.map, lastLat: AppState.lastLat, lastLng: AppState.lastLng, baseMaps: AppState.baseMaps });
+        // Neue Karte wie bei einem DIP-Wechsel im Umkreis des DIP offline speichern
+        if (navigator.onLine && AppState.lastLat && AppState.lastLng) {
+            cacheTilesForDIP({ map: AppState.map, lastLat: AppState.lastLat, lastLng: AppState.lastLng, baseMaps: AppState.baseMaps, radiusKm: 5, silent: true });
         }
     });
 
@@ -1664,10 +1654,12 @@ async function _initializeTileCacheLogic() {
     try {
         await TileCache.init();
         await TileCache.migrateTiles();
+        // Offline nichts löschen: Die Kacheln ließen sich gerade nicht neu laden
+        if (!navigator.onLine) return;
         const size = await TileCache.getCacheSize();
         if (size > 500) {
             const result = await TileCache.clearOldTiles(3);
-            Utils.handleMessage(I18n.t('map.cache.cleared_success'));        } else {
+            Utils.handleMessage(I18n.t('map.cache.cleared_success', { size: result.deletedSizeMB.toFixed(2) }));        } else {
             await TileCache.clearOldTiles();
         }
     } catch (error) {
