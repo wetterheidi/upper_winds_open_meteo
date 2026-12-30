@@ -473,8 +473,8 @@
     "adsb": {
         "tracking_stopped": "ADSB-Tracking gestoppt.",
         "error_no_dip": "Bitte zuerst einen Punkt (DIP) auf der Karte auswählen.",
-        "searching": "Suche nach Flugzeugen in der Nähe...",
-        "no_aircraft_found": "Keine Flugzeuge in der Nähe gefunden.",
+        "searching": "Suche nach Flugzeugen im Umkreis von {radius} nm um den DIP...",
+        "no_aircraft_found": "Keine Flugzeuge im Umkreis von {radius} nm um den DIP gefunden.",
         "error_fetch_failed": "Konnte Flugzeugdaten nicht abrufen: {error}",
         "tracking_started": "Tracking von {callsign}...",
         "contact_lost": "Seit einer Minute keine neue Position von {callsign}. Die Karte zeigt die letzte bekannte Position.",

@@ -66,10 +66,14 @@ describe('Flugzeugsuche in der App', () => {
     });
 
     it('wechselt nicht, nur weil kein Flugzeug in der Nähe ist', async () => {
-        await fresh();
+        const { utils } = await fresh();
+        const { I18n } = await import('./i18n.js');
+        vi.spyOn(I18n, 't').mockImplementation((key, values) => `${key} ${values?.radius}`);
         get.mockResolvedValue(ok([]));
         await adsb.findAndSelectJumpShip();
         expect(get).toHaveBeenCalledTimes(1);
+        expect(utils.handleMessage).toHaveBeenCalledWith('adsb.searching 15');
+        expect(utils.handleMessage).toHaveBeenLastCalledWith('adsb.no_aircraft_found 15');
     });
 
     it('meldet einen Fehler, wenn beide ausfallen, und versucht es danach wieder bei beiden', async () => {

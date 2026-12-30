@@ -111,7 +111,7 @@ export async function findAndSelectJumpShip() {
         return;
     }
 
-    Utils.handleMessage(I18n.t('adsb.searching'));
+    Utils.handleMessage(I18n.t('adsb.searching', { radius: ADSB_SEARCH_RADIUS_NM }));
 
     try {
         // Auf ~1 km gerundet: Für den Suchradius reicht das, der genaue DIP bleibt auf dem Gerät
@@ -120,7 +120,7 @@ export async function findAndSelectJumpShip() {
         const data = await fetchAdsb(areaPath(lat, lng));
 
         if (data.ac.length === 0) {
-            Utils.handleMessage(I18n.t('adsb.no_aircraft_found'));
+            Utils.handleMessage(I18n.t('adsb.no_aircraft_found', { radius: ADSB_SEARCH_RADIUS_NM }));
             return;
         }
 
