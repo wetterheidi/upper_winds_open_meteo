@@ -845,14 +845,21 @@ function setupTerrainAnalysisEvents() {
                 AppState.terrainDangerousPoints = dangerousPoints.length > 0 ? dangerousPoints : [];
                 mapManager.drawTerrainHeatmap(AppState.terrainAllPoints, AppState.terrainRequiredClearance);
 
-                if (dangerousPoints.length > 0) {
-                    displayWarning(I18n.t('planner.terrain_warning'));
+                // Eine Snackbar ersetzt die vorige, deshalb beide Hinweise in einer Meldung
+                const warnings = [];
+                if (dangerousPoints.length > 0) warnings.push(I18n.t('planner.terrain_warning'));
+                if (AppState.terrainMissingPoints > 0) {
+                    warnings.push(I18n.t('planner.terrain_incomplete', {
+                        missing: AppState.terrainMissingPoints,
+                        total: AppState.terrainMissingPoints + AppState.terrainAllPoints.length
+                    }));
                 }
+                if (warnings.length > 0) displayWarning(warnings.join(' '));
                 _setTerrainButtonState(analyzeTerrainBtn, 'active');
 
             } catch (error) {
                 console.error("Terrain analysis failed:", error);
-                Utils.handleError(I18n.t('planner.terrain_error'));
+                Utils.handleError(error.message || I18n.t('planner.terrain_error'));
                 AppState.terrainDangerousPoints = null;
                 AppState.terrainAllPoints = null;
                 _setTerrainButtonState(analyzeTerrainBtn, 'inactive');

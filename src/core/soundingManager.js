@@ -90,12 +90,14 @@ export async function fetchSoundingData(lat, lng, targetTime) {
         const meta = soundingFile[0];
         AppState.lastModelRun = `${meta.run_date.slice(0,4)}-${meta.run_date.slice(4,6)}-${meta.run_date.slice(6,8)} ${meta.run_hour}Z`;
 
-        // Geländehöhe aus Oberflächendruck des ersten Zeitschritts schätzen (hypsometrische Formel).
-        // Wird IMMER in AppState.lastAltitude geschrieben, damit baseHeight in interpolateWeatherData
-        // exakt mit den gespeicherten geopotential_height-Werten (z_m + terrainElevM) übereinstimmt.
-        const terrainElevM = Math.round(44330 * (1 - Math.pow(meta.surface_p_hPa / 1013.25, 0.1903)));
-        AppState.lastAltitude = terrainElevM;
-        console.log(`[soundingManager] Geländehöhe aus Oberflächendruck: ${terrainElevM}m MSL`);
+        // Die Sounding-Höhen gelten über Grund. Bezug ist die Geländehöhe am DIP (AppState.lastAltitude),
+        // dieselbe, die interpolateWeatherData als baseHeight bekommt. Nur wenn sie fehlt (Höhenabfrage
+        // gescheitert), wird sie aus dem Bodendruck geschätzt (ca. 8 m Fehler je hPa Abweichung von 1013,25).
+        if (!Number.isFinite(AppState.lastAltitude)) {
+            AppState.lastAltitude = Math.round(44330 * (1 - Math.pow(meta.surface_p_hPa / 1013.25, 0.1903)));
+            console.warn(`[soundingManager] Keine Geländehöhe am DIP, aus Bodendruck geschätzt: ${AppState.lastAltitude}m MSL`);
+        }
+        const terrainElevM = Math.round(AppState.lastAltitude);
 
         console.log(`[soundingManager] Verwende ${bestFile.model} Sounding (${bestFile.name})`);
 
@@ -286,7 +288,7 @@ function _closestLevel(levels, targetP_hPa) {
  * 65 Level anstelle der 13 Standard-Druckstufen nutzt.
  *
  * @param {Array} soundingFile - Die geparste Sounding-JSON-Datei
- * @param {number} terrainElevM - Geschätzte Geländehöhe in Metern MSL (aus surface_p_hPa)
+ * @param {number} terrainElevM - Geländehöhe am DIP in Metern MSL
  */
 function _convertToWeatherData(soundingFile, terrainElevM = 0) {
     const n = soundingFile.length;

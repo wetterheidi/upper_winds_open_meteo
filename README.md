@@ -37,7 +37,7 @@ A web and mobile application for visualizing upper-level winds and atmospheric d
 - **Jump Run Track (JRT):** Visualizes the aircraft's approach path (2-min approach) and the Jump Run Track. Jumper separation is dynamically calculated based on TAS. The track can be dragged or manually offset relative to DIP or HARP.
 - **HARP (High Altitude Release Point):** Manually place a HARP marker on the map or via coordinates to anchor the JRT.
 - **Cut-Away Finder:** Visualizes the potential landing spot after a main canopy cut-away, considering different malfunction scenarios (open, partial, collapsed).
-- **Terrain Analysis:** Analyzes potential ground clearance within the canopy flight area based on user-defined minimum clearance.
+- **Terrain Analysis:** Analyzes potential ground clearance within the canopy flight area based on user-defined minimum clearance. Missing elevation data is reported as a failed or incomplete check.
 - **Track Upload & Management:** Import and visualize GPX, KML, and FlySight CSV files. Tracks are color-coded by AGL altitude. Files can be opened directly from the OS in the mobile app.
 - **GPX Export:** Export calculated Jump Run Tracks, Landing Patterns, exit/canopy areas and the elements drawn on the map (lines, circles, markers, text labels) as GPX files. Drawn elements can be exported without weather data and carry no elevation.
 - **Data Download & Reports:** Download weather data tables in various formats (HEIDIS, ATAK, Windwatch, Custom ASCII) or generate a comprehensive HTML weather briefing.
@@ -47,7 +47,7 @@ A web and mobile application for visualizing upper-level winds and atmospheric d
 - **Jump Master Line:** Displays a line from the current live position to the DIP or HARP, showing bearing, distance, and time-to-target.
 - **Automatic Jump Recording:** Uses device accelerometer (via SensorManager) to detect freefall (based on jerk and acceleration) and landing (based on sustained low descent rate) to automatically record the jump track.
 - **Manual Recording:** Option to manually start and stop track recording.
-- **Track Saving:** Automatically saves recorded jump tracks locally as GPX files using the Capacitor Filesystem API.
+- **Track Saving:** Automatically saves recorded jump tracks locally as GPX files using the Capacitor Filesystem API. If writing fails or the app is closed meanwhile, the track is kept in the app and saved at the next start.
 - **ADSB Aircraft Tracking:** Find nearby aircraft via ADSBexchange API and track the selected jump ship's position, altitude, speed, and track live on the map.
 
 ### Code Architecture

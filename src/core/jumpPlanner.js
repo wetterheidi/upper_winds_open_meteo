@@ -730,6 +730,7 @@ export async function analyzeTerrainClearance() {
 
     const cacheKey = `${circleCenter[0].toFixed(4)}_${circleCenter[1].toFixed(4)}_${circleRadius.toFixed(0)}`;
     let pointsWithGroundEle = [];
+    let missingPoints = 0;
 
     if (AppState.terrainAnalysisCache && AppState.terrainAnalysisCache.key === cacheKey) {
         console.log("Using cached terrain elevation data.");
@@ -755,7 +756,6 @@ export async function analyzeTerrainClearance() {
 
         // 4. Geländehöhen in Batches abrufen mit Pause zwischen Batches
         const batchSize = 100;
-        let failedPoints = 0;
         for (let i = 0; i < pointsToCheck.length; i += batchSize) {
             const batch = pointsToCheck.slice(i, i + batchSize);
             Utils.handleMessage(I18n.t('planner.terrain_analyzing', {
@@ -773,22 +773,29 @@ export async function analyzeTerrainClearance() {
             for (let j = 0; j < batch.length; j++) {
                 const point = batch[j];
                 const groundEle = elevations[j];
-                if (groundEle === 'N/A') failedPoints++;
-                pointsWithGroundEle.push({ ...point, groundEle: groundEle !== 'N/A' ? groundEle : null });
+                if (Number.isFinite(groundEle)) {
+                    pointsWithGroundEle.push({ lat: point.lat, lng: point.lng, groundEle });
+                } else {
+                    missingPoints++;
+                }
             }
         }
 
-        if (failedPoints > 0) {
-            console.warn(`Terrain analysis: ${failedPoints} of ${pointsToCheck.length} elevation points failed (likely rate limited).`);
-            Utils.handleError(I18n.t('planner.terrain_rate_limited'));
+        // Ohne jede Höhe gibt es kein Ergebnis - das darf nicht wie "keine Gefahr" aussehen.
+        if (pointsWithGroundEle.length === 0) {
+            throw new Error(I18n.t('planner.terrain_no_data'));
         }
 
-        // Speichere die frisch abgerufenen Daten im Cache für die nächste Analyse
-        AppState.terrainAnalysisCache = {
-            key: cacheKey,
-            data: pointsWithGroundEle
-        };
-        console.log("Terrain elevation data has been cached.");
+        // Nur vollständige Daten in den Cache, sonst nutzt ein neuer Versuch wieder die Lücken
+        if (missingPoints === 0) {
+            AppState.terrainAnalysisCache = {
+                key: cacheKey,
+                data: pointsWithGroundEle
+            };
+            console.log("Terrain elevation data has been cached.");
+        } else {
+            console.warn(`Terrain analysis: ${missingPoints} of ${pointsToCheck.length} elevation points failed (likely rate limited).`);
+        }
     }
 
 
@@ -811,8 +818,6 @@ export async function analyzeTerrainClearance() {
     for (const point of pointsWithGroundEle) {
         const groundElevation = point.groundEle;
 
-        if (groundElevation === null) continue;
-
         const distToDownwind = AppState.map.distance(point, downwindStartPoint);
         const fraction = Math.min(distToDownwind / maxDist, 1);
         const skydiverAltAGL = lowerAltAGL + fraction * altitudeRange;
@@ -830,6 +835,7 @@ export async function analyzeTerrainClearance() {
     }
 
     AppState.terrainAllPoints = allAnalyzedPoints;
+    AppState.terrainMissingPoints = missingPoints;
     AppState.terrainRequiredClearance = requiredClearance;
 
     console.log(`--- TERRAIN ANALYSIS FINISHED ---

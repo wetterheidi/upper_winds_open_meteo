@@ -242,99 +242,166 @@ export async function loadCsvTrackUTC(file) {
     }
 }
 
-/**
- * Speichert die aktuell aufgezeichneten Trackpunkte als GPX-Datei.
- * @returns {Promise<void>}
- */
-export async function saveRecordedTrack() {
-    console.log(`--- Starte saveRecordedTrack mit ${AppState.recordedTrackPoints.length} Punkten ---`);
+/** localStorage-Schlüssel für aufgezeichnete Tracks, die noch nicht als Datei geschrieben sind. */
+const PENDING_TRACKS_KEY = 'pendingRecordedTracks';
 
-    if (!AppState.recordedTrackPoints || AppState.recordedTrackPoints.length < 2) {
-        Utils.handleError(I18n.t('tracks.error_no_data_save'));
-        return;
+/** @returns {{fileName: string, gpxContent: string}[]} */
+function _readPendingTracks() {
+    try {
+        const pending = JSON.parse(localStorage.getItem(PENDING_TRACKS_KEY));
+        return Array.isArray(pending) ? pending : [];
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * Legt einen Track in der Zwischenablage ab (ersetzt einen gleichnamigen) bzw. entfernt ihn.
+ * @param {string} fileName
+ * @param {string|null} gpxContent - Inhalt oder null zum Entfernen.
+ * @returns {boolean} false, wenn der Speicher nicht verfügbar oder voll ist.
+ */
+function _setPendingTrack(fileName, gpxContent) {
+    try {
+        const pending = _readPendingTracks().filter(track => track.fileName !== fileName);
+        if (gpxContent !== null) pending.push({ fileName, gpxContent });
+        if (pending.length > 0) localStorage.setItem(PENDING_TRACKS_KEY, JSON.stringify(pending));
+        else localStorage.removeItem(PENDING_TRACKS_KEY);
+        return true;
+    } catch (error) {
+        console.error('[trackManager] Pending track could not be stored:', error);
+        return false;
+    }
+}
+
+function _writeTrackFile({ Filesystem, Directory }, fileName, gpxContent) {
+    return Filesystem.writeFile({
+        path: `DZMaster/${fileName}`,
+        data: gpxContent,
+        directory: Directory.Documents,
+        encoding: 'utf8',
+        recursive: true
+    });
+}
+
+/**
+ * Schreibt Tracks nach, deren Speichern beim letzten Mal scheiterte oder durch das Ende der App
+ * unterbrochen wurde. Beim App-Start aufrufen.
+ * @returns {Promise<number>} Anzahl der nachgespeicherten Tracks.
+ */
+export async function retryPendingTracks() {
+    const pending = _readPendingTracks();
+    if (pending.length === 0) return 0;
+    const capacitor = await getCapacitor();
+    if (!capacitor.isNative || !capacitor.Filesystem) return 0;
+
+    let saved = 0;
+    for (const { fileName, gpxContent } of pending) {
+        try {
+            await _writeTrackFile(capacitor, fileName, gpxContent);
+            _setPendingTrack(fileName, null);
+            saved++;
+        } catch (error) {
+            console.error(`[trackManager] Pending track ${fileName} still cannot be saved:`, error);
+        }
+    }
+    if (saved > 0) Utils.handleMessage(I18n.t('tracks.status_pending_saved', { count: saved }));
+    if (saved < pending.length) Utils.handleError(I18n.t('tracks.error_save_retry'));
+    return saved;
+}
+
+/**
+ * Baut die GPX-Datei einer Aufzeichnung.
+ * @param {object[]} points - Gültige Trackpunkte (lat, lng, time, ggf. ele).
+ * @param {number|null} landingElevation - Geländehöhe am Landepunkt oder null (dann GPS-Höhe).
+ * @private
+ */
+function _buildRecordedTrackGpx(points, landingElevation) {
+    let dipWaypoint = '';
+    if (AppState.lastLat !== null && AppState.lastLng !== null) {
+        const dipElevation = Number.isFinite(AppState.lastAltitude) ? AppState.lastAltitude.toFixed(2) : '0';
+        dipWaypoint = `  <wpt lat="${AppState.lastLat}" lon="${AppState.lastLng}">\n    <name>DIP</name>\n    <ele>${dipElevation}</ele>\n    <sym>Flag, Blue</sym>\n  </wpt>\n`;
     }
 
-    // Snapshot, damit eine während des Speicherns neu gestartete Aufzeichnung nicht verloren geht.
-    const recordedPoints = AppState.recordedTrackPoints;
+    // Tatsächlicher Landepunkt mit Geländehöhe, damit beim Laden gegen den DIP geprüft werden kann.
+    let landingWaypoint = '';
+    const lastPoint = points[points.length - 1];
+    const landingEle = landingElevation ?? lastPoint.ele;
+    if (Number.isFinite(landingEle)) {
+        landingWaypoint = `  <wpt lat="${lastPoint.lat}" lon="${lastPoint.lng}">\n    <name>LANDING</name>\n    <ele>${landingEle.toFixed(2)}</ele>\n    <sym>Flag, Red</sym>\n  </wpt>\n`;
+    }
 
-    try {
-        let dipWaypoint = '';
-        if (AppState.lastLat !== null && AppState.lastLng !== null) {
-            const dipElevation = AppState.lastAltitude !== 'N/A' ? AppState.lastAltitude.toFixed(2) : '0';
-            dipWaypoint = `  <wpt lat="${AppState.lastLat}" lon="${AppState.lastLng}">\n    <name>DIP</name>\n    <ele>${dipElevation}</ele>\n    <sym>Flag, Blue</sym>\n  </wpt>\n`;
-        }
+    const trackpoints = points.map(p => {
+        const ele = Number.isFinite(p.ele) ? p.ele.toFixed(2) : '0';
+        return `<trkpt lat="${p.lat}" lon="${p.lng}"><ele>${ele}</ele><time>${p.time.toISO()}</time></trkpt>`;
+    });
 
-        // Tatsächlicher Landepunkt mit Geländehöhe, damit beim Laden gegen den DIP geprüft werden kann.
-        let landingWaypoint = '';
-        const lastPoint = recordedPoints[recordedPoints.length - 1];
-        if (lastPoint && typeof lastPoint.lat === 'number' && typeof lastPoint.lng === 'number') {
-            const terrainElevation = await Utils.getAltitude(lastPoint.lat, lastPoint.lng);
-            const landingElevation = typeof terrainElevation === 'number'
-                ? terrainElevation
-                : (typeof lastPoint.ele === 'number' ? lastPoint.ele : null);
-            if (landingElevation !== null) {
-                landingWaypoint = `  <wpt lat="${lastPoint.lat}" lon="${lastPoint.lng}">\n    <name>LANDING</name>\n    <ele>${landingElevation.toFixed(2)}</ele>\n    <sym>Flag, Red</sym>\n  </wpt>\n`;
-            }
-        }
-
-        const header = `<?xml version="1.0" encoding="UTF-8"?>
+    return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="DZMaster" xmlns="http://www.topografix.com/GPX/1/1">
 <metadata><name>Skydive Track - ${new Date().toLocaleString()}</name></metadata>
-${dipWaypoint}${landingWaypoint}<trk><name>Recorded Skydive</name><trkseg>`;
+${dipWaypoint}${landingWaypoint}<trk><name>Recorded Skydive</name><trkseg>
+${trackpoints.join('\n')}
+</trkseg></trk></gpx>`;
+}
 
-        const footer = `</trkseg></trk></gpx>`;
+/**
+ * Speichert die aktuell aufgezeichneten Trackpunkte als GPX-Datei.
+ * In der App wird der Track zuerst zwischengespeichert, damit er weder durch einen Schreibfehler
+ * noch durch das Beenden der App verloren geht (s. retryPendingTracks).
+ * @returns {Promise<boolean>} true, wenn die Datei geschrieben wurde.
+ */
+export async function saveRecordedTrack() {
+    // Snapshot, damit eine während des Speicherns neu gestartete Aufzeichnung nicht verloren geht.
+    const recordedPoints = AppState.recordedTrackPoints;
+    if (!recordedPoints || recordedPoints.length < 2) {
+        Utils.handleError(I18n.t('tracks.error_no_data_save'));
+        return false;
+    }
+    console.log(`--- Starte saveRecordedTrack mit ${recordedPoints.length} Punkten ---`);
 
-        const trackpointStrings = recordedPoints.map((p, index) => {
-            if (p && typeof p.lat === 'number' && typeof p.lng === 'number' && p.time) {
-                const ele = (typeof p.ele === 'number') ? p.ele.toFixed(2) : '0';
-                const time = p.time.toISO();
-                const trkpt = `<trkpt lat="${p.lat}" lon="${p.lng}"><ele>${ele}</ele><time>${time}</time></trkpt>`;
-                return trkpt;
-            }
-            return '';
-        }).filter(Boolean);
+    const points = recordedPoints.filter(p => p && typeof p.lat === 'number' && typeof p.lng === 'number' && p.time);
+    const fileName = `Skydive_Track_${DateTime.utc().toFormat('yyyy-MM-dd_HHmm')}.gpx`;
+    let written = false;
+    let pending = false;
 
-        if (trackpointStrings.length < 2) {
+    try {
+        if (points.length < 2) {
             Utils.handleError(I18n.t('tracks.error_insufficient_points'));
-            return;
+            return false;
         }
 
-        const gpxContent = `${header}\n${trackpointStrings.join('\n')}\n${footer}`;
-        const fileName = `Skydive_Track_${DateTime.utc().toFormat('yyyy-MM-dd_HHmm')}.gpx`;
+        const capacitor = await getCapacitor();
+        if (capacitor.isNative) pending = _setPendingTrack(fileName, _buildRecordedTrackGpx(points, null));
 
-        const { Filesystem, Directory, isNative } = await getCapacitor();
+        const lastPoint = points[points.length - 1];
+        const terrainElevation = await Utils.getAltitude(lastPoint.lat, lastPoint.lng).catch(() => null);
+        const gpxContent = _buildRecordedTrackGpx(points, Number.isFinite(terrainElevation) ? terrainElevation : null);
 
-        if (isNative && Filesystem) {
-            await Filesystem.writeFile({
-                path: `DZMaster/${fileName}`,
-                data: gpxContent,
-                directory: Directory.Documents,
-                encoding: 'utf8',
-                recursive: true
-            });
+        if (capacitor.isNative) {
+            if (!capacitor.Filesystem) throw new Error(I18n.t('tracks.error_filesystem_missing'));
+            await _writeTrackFile(capacitor, fileName, gpxContent);
+            _setPendingTrack(fileName, null);
             Utils.handleMessage(I18n.t('tracks.status_saved_docs'));
         } else {
-            if (isNative) {
-                Utils.handleError(I18n.t('tracks.error_filesystem_missing'));
-            } else {
-                const blob = new Blob([gpxContent], { type: "application/gpx+xml;charset=utf-8" });
-                const a = document.createElement('a');
-                a.href = URL.createObjectURL(blob);
-                a.download = fileName;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-            }
+            const blob = new Blob([gpxContent], { type: "application/gpx+xml;charset=utf-8" });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
         }
-
+        written = true;
     } catch (error) {
         console.error("Error in saveRecordedTrack:", error);
-        Utils.handleError(I18n.t('tracks.error_save_failed'));
+        Utils.handleError(I18n.t(pending ? 'tracks.error_save_retry' : 'tracks.error_save_failed'));
     } finally {
-        if (AppState.recordedTrackPoints === recordedPoints) {
+        // Nur verwerfen, was als Datei oder Zwischenspeicherung existiert (oder unbrauchbar ist).
+        if ((written || pending || points.length < 2) && AppState.recordedTrackPoints === recordedPoints) {
             AppState.recordedTrackPoints = [];
         }
     }
+    return written;
 }
 
 // ===================================================================

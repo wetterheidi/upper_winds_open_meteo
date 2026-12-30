@@ -413,6 +413,25 @@ export function interpolateWeatherData(weatherData, sliderIndex, interpStep, bas
         return [];
     }
 
+    // Der Bodenpunkt (s. u.) wird unten angefügt. Level, die trotzdem auf oder unter der Geländehöhe
+    // liegen (Modellgrund tiefer als das Gelände am DIP), machten die Höhen nicht-monoton und
+    // führten zu extrapolierten Fantasiewinden.
+    if (surfacePressure > Math.max(...validPressureLevels) && heightData.some(h => h <= baseHeight)) {
+        const aboveGround = heightData.map(h => h > baseHeight);
+        const filt = (arr) => arr.filter((_, i) => aboveGround[i]);
+        validPressureLevels = filt(validPressureLevels);
+        if (validPressureLevels.length === 0) {
+            console.warn('No pressure levels above ground at the DIP');
+            return [];
+        }
+        tempData   = filt(tempData);
+        rhData     = filt(rhData);
+        ccData     = filt(ccData);
+        spdData    = filt(spdData);
+        dirData    = filt(dirData);
+        heightData = filt(heightData);
+    }
+
     let uComponents = spdData.map((spd, i) => -spd * Math.sin(dirData[i] * Math.PI / 180));
     let vComponents = spdData.map((spd, i) => -spd * Math.cos(dirData[i] * Math.PI / 180));
 

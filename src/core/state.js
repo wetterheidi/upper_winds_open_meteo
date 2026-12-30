@@ -135,6 +135,7 @@ export const AppState = {
     // Geländeanalyse
     // ===================================================================
     terrainAnalysisCache: null,         // @type {{key: string, data: object[]}|null} - Cache der letzten Geländeanalyse.
+    terrainMissingPoints: 0,            // @type {number} - Punkte ohne Höhendaten in der letzten Geländeanalyse (> 0: unvollständig).
     terrainAllPoints: null,             // @type {object[]|null} - Alle analysierten Geländepunkte der letzten Analyse.
     terrainRequiredClearance: null,     // @type {number|null} - Erforderliche Bodenfreiheit der letzten Analyse in Metern.
 

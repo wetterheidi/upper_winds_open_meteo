@@ -2614,6 +2614,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     Settings.state.userSettings.showTable = true;
     applyDeviceSpecificStyles();
 
+    // Aufzeichnungen nachspeichern, die beim letzten Mal nicht als Datei geschrieben werden konnten
+    trackManager.retryPendingTracks().catch(error => console.error('[App] retryPendingTracks failed:', error));
+
     // Per "Öffnen mit" übergebene Dateien erst verarbeiten, wenn der App-Start abgeschlossen ist
     // (Listener eingerichtet, erster Standort samt Wetter geladen). Sonst laufen Import und
     // Start-Initialisierung parallel (Live-Tracking startet mitten in die Standortabfrage, der
