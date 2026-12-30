@@ -1,6 +1,6 @@
 {
     "name": "upper_winds_open_meteo",
-    "version": "1.5.4",
+    "version": "1.5.8",
     "description": "DZMaster skydiving tool",
     "type": "module",
     "scripts": {

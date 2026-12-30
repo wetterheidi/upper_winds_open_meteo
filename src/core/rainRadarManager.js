@@ -15,6 +15,8 @@ let radarFrames = [];
 let activeOpacity = DEFAULT_OPACITY;
 // True when radar is suppressed because timeslider is in the future
 let isSuppressed = false;
+// Incremented by every load and by hideRadar(); a load that is no longer the latest is discarded
+let loadId = 0;
 
 /**
  * Fetches the latest radar metadata from RainViewer.
@@ -71,12 +73,16 @@ function _removeAllLayers() {
  * Then makes the latest frame visible.
  */
 async function _loadAndPreloadFrames() {
-    radarFrames = await fetchRadarFrames();
-    if (!radarFrames.length) {
+    const id = ++loadId;
+    const frames = await fetchRadarFrames();
+    if (id !== loadId) return false; // hidden or reloaded in the meantime
+    if (!frames.length) {
         console.warn('RainViewer: No radar frames available.');
         Utils.handleError(I18n.t('radar.error_no_frames'));
         return false;
     }
+    _removeAllLayers();
+    radarFrames = frames;
 
     AppState.radarTimestamps = radarFrames.map(f => f.time);
 
@@ -88,7 +94,8 @@ async function _loadAndPreloadFrames() {
     });
 
     const lastIndex = preloadedLayers.length - 1;
-    preloadedLayers[lastIndex].setOpacity(activeOpacity);
+    // Keep hidden while the timeslider is outside the radar's time range
+    preloadedLayers[lastIndex].setOpacity(isSuppressed ? 0 : activeOpacity);
     AppState.radarLayer = preloadedLayers[lastIndex];
     AppState.radarCurrentIndex = lastIndex;
 
@@ -103,8 +110,6 @@ export async function showRadar() {
 
     try {
         activeOpacity = _getStoredOpacity();
-        _removeAllLayers();
-
         const success = await _loadAndPreloadFrames();
         if (!success) return;
 
@@ -127,6 +132,7 @@ export async function showRadar() {
  * Hides the radar overlay and stops all timers.
  */
 export function hideRadar() {
+    loadId++;
     stopAnimation();
     _stopAutoRefresh();
     _removeAllLayers();
@@ -155,7 +161,7 @@ export async function toggleRadar() {
 export function setOpacity(opacity) {
     activeOpacity = Math.max(0, Math.min(1, opacity));
 
-    if (AppState.radarLayer) {
+    if (AppState.radarLayer && !isSuppressed) {
         AppState.radarLayer.setOpacity(activeOpacity);
     }
 
@@ -262,7 +268,6 @@ function _startAutoRefresh() {
     AppState.radarRefreshTimer = setInterval(async () => {
         if (AppState.isRadarVisible && !AppState.radarAnimationTimer) {
             try {
-                _removeAllLayers();
                 await _loadAndPreloadFrames();
                 _updateTimestampDisplay();
             } catch (e) {

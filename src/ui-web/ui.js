@@ -68,7 +68,7 @@ export function setupLanguageDropdown() {
             Settings.state.userSettings.language = newLang;
             Settings.save();
         }
-        toggleLoading(true, 'Changing language...');
+        toggleLoading(true, I18n.t('settings.changing_language'));
         await I18n.loadLanguage(newLang);
         updateTranslations();
         toggleLoading(false);
@@ -335,7 +335,7 @@ export function displayProgress(current, total, cancelCallback) {
 
         const cancelButton = document.createElement('button');
         cancelButton.className = 'cancel-button';
-        cancelButton.textContent = 'Cancel';
+        cancelButton.textContent = I18n.t('common.cancel');
         cancelButton.onclick = () => {
             if (cancelCallback) cancelCallback();
             hideProgress();
@@ -347,7 +347,7 @@ export function displayProgress(current, total, cancelCallback) {
     }
 
     const percentage = total > 0 ? Math.round((current / total) * 100) : 0;
-    progressSnackbar.querySelector('.progress-snackbar-text').textContent = `Caching (${current}/${total})... ${percentage}%`;
+    progressSnackbar.querySelector('.progress-snackbar-text').textContent = I18n.t('map.cache.progress', { current, total, percentage });
     progressSnackbar.querySelector('.progress-bar').style.width = `${percentage}%`;
 
     if (!progressSnackbar.classList.contains('show')) {
@@ -373,10 +373,10 @@ export function updateOfflineIndicator() {
     if (!offlineIndicator) {
         offlineIndicator = document.createElement('div');
         offlineIndicator.id = 'offline-indicator';
-        offlineIndicator.textContent = 'Offline Mode';
         document.body.appendChild(offlineIndicator);
         console.log('Offline indicator created and appended');
     }
+    offlineIndicator.textContent = I18n.t('messages.offline_mode');
 
     if (navigator.onLine) {
         offlineIndicator.classList.remove('show');

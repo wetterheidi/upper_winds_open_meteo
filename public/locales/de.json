@@ -17,7 +17,8 @@
         "jumpmaster": "Absetzer",
         "search": "Suche",
         "settings": "Einstellungen",
-        "dashboard": "Dashboard"
+        "dashboard": "Dashboard",
+        "data": "Daten"
     },
     "weather": {
         "lower_limit": "Untere Grenze (m):",
@@ -88,7 +89,8 @@
         "mean_wind_layer_error": "Ungültige Schichtgrenzen. Stelle sicher, dass Untere < Obere und beide Zahlen sind.",
         "weather_fetch_failed": "Keine Wetterdaten verfügbar.",
         "error_layer_below_terrain": "Die gesamte gewählte Schicht ({lower}-{upper} {unit}) liegt unter der Geländehöhe von {base} {unit}.",
-        "lower_limit_adjusted": "Untere Grenze auf {base} {unit} angepasst, um auf Geländehöhe zu liegen."
+        "lower_limit_adjusted": "Untere Grenze auf {base} {unit} angepasst, um auf Geländehöhe zu liegen.",
+        "mean_wind_below_ground": "Mittelwind: N/A (Schicht liegt unter Grund)"
     },
     "planner": {
         "landing_pattern": "Landeanflug",
@@ -174,7 +176,10 @@
         "terrain_analyzing": "Analysiere Gelände... ({current}/{total})",
         "safety_height_exceeds": "Sicherheitshöhe überschreitet verfügbare Schirmfahrthöhe. Setze zurück auf {max} {unit}.",
         "safety_height_limited": "Sicherheitshöhe ist auf maximal 600m begrenzt. Setze zurück auf {max} {unit}.",
-        "harp_coordinates_placeholder": "z.B.: 48.123, 11.456 oder MGRS"
+        "harp_coordinates_placeholder": "z.B.: 48.123, 11.456 oder MGRS",
+        "place_cut_away_hint": "Rechtsklick auf die Karte, um den Cut-Away-Marker zu setzen",
+        "ensembles_cleared": "Ensemble-Auswahl gelöscht.",
+        "harp_placed": "HARP gesetzt."
     },
     "jumpmaster": {
         "find_aircraft": "Flugzeug finden",
@@ -196,7 +201,8 @@
         "live_position": "Live Position",
         "abv_dip": "über DIP",
         "tot": "TOT",
-        "follow_btn_title": "Zur Live-Position zurückkehren"
+        "follow_btn_title": "Zur Live-Position zurückkehren",
+        "enable_tracking_hint": "Live-Tracking einschalten, um die Jump-Master-Linie zu nutzen"
     },
     "dashboard": {
         "jumper": "SPRINGER",
@@ -211,7 +217,10 @@
         "status_no_altitude": "kein Höhensignal",
         "status_climbing": "Steigflug",
         "status_below_threshold": "Sinkrate zu gering",
-        "status_no_speed": "keine Geschwindigkeit"
+        "status_no_speed": "keine Geschwindigkeit",
+        "armed": "Scharf",
+        "recording": "Aufzeichnung läuft...",
+        "above_dip": "über DIP"
     },
     "search": {
         "save_favorite": "Aktuellen Ort als Favorit speichern",
@@ -266,7 +275,7 @@
         "selected_file": "Ausgewählte Datei",
         "clear_track": "Track löschen",
         "app_management": "App Verwaltung",
-        "dark_mode": "Dunkelmodus umschalten",
+        "dark_mode": "Dunkelmodus einschalten",
         "alerts": "Alarme",
         "alert_wind": "Starkwind-Alarm:",
         "threshold": "Grenzwert (kt):",
@@ -303,7 +312,9 @@
         "buy_coffee": "Kauf mir einen Kaffee",
         "credits": "Credits & Lizenzen",
         "credits_data": "Datenanbieter",
-        "credits_libs": "Bibliotheken"
+        "credits_libs": "Bibliotheken",
+        "light_mode": "Hellmodus einschalten",
+        "changing_language": "Sprache wird gewechselt..."
     },
     "kofi_banner": {
         "message": "DZMaster gefällt dir? Unterstütze die Entwickler!",
@@ -364,7 +375,9 @@
         "refresh_failed": "Vorhersage konnte nicht aktualisiert werden.",
         "refresh_successful": "Vorhersage erfolgreich auf den aktuellen Tag aktualisiert.",
         "refresh_in_progress": "Aktualisiere Vorhersage auf den aktuellen Tag...",
-        "landing_direction_locked": "Warnung! Landerichtung fixiert"
+        "landing_direction_locked": "Warnung! Landerichtung fixiert",
+        "feature_locked_hint": "Funktion gesperrt. Zum Freischalten Passwort eingeben.",
+        "offline_mode": "Offline-Modus"
     },
     "map": {
         "drag_to_move_track": "Ziehen, um Absetztrack zu verschieben",
@@ -423,7 +436,8 @@
             "radius_min_warning": "Cache-Radius muss mindestens 1 km betragen.",
             "radius_max_warning": "Cache-Radius darf 50 km nicht überschreiten.",
             "zoom_error": "Max-Zoom darf nicht kleiner als Min-Zoom sein.",
-            "zoom_autoadjust": "Zoomstufen automatisch angepasst (Bereich: 6-15)."
+            "zoom_autoadjust": "Zoomstufen automatisch angepasst (Bereich: 6-15).",
+            "progress": "Kacheln speichern ({current}/{total})... {percentage}%"
         },
         "marker_popup": {
             "set_as_dip": "Als DIP setzen",
@@ -444,14 +458,17 @@
         },
         "airspace": {
             "toggle": "Lufträume USA (FAA)",
-            "openaip_toggle": "Lufträume weltweit (openAIP)"
+            "openaip_toggle": "Lufträume weltweit (openAIP)",
+            "unnamed": "Luftraum"
         },
         "openflightmap": {
             "toggle": "Open Flight Map"
         },
         "seamarks": {
             "toggle": "Seezeichen (OpenSeaMap)"
-        }
+        },
+        "heading_up_active": "Heading Up aktiv – auswählen für North Up",
+        "north_up_active": "North Up aktiv – auswählen für Heading Up"
     },
     "adsb": {
         "tracking_stopped": "ADSB-Tracking gestoppt.",
@@ -466,7 +483,8 @@
         "altitude": "Höhe",
         "speed": "Geschwindigkeit",
         "vs": "Steig-/Sinkrate",
-        "level": "Horizontal"
+        "level": "Horizontal",
+        "error_web_unavailable": "Die Flugzeugsuche ist im Browser derzeit nicht möglich. Bitte die DZMaster-App verwenden."
     },
     "autoupdate": {
         "enabled": "Automatische Aktualisierung aktiviert",

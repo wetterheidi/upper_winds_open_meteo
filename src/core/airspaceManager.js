@@ -1,3 +1,5 @@
+import { I18n } from './i18n.js';
+
 // FAA-Luftraumdaten (offizielle ArcGIS-Feature-Services der FAA, kein API-Key
 // nötig). Deckt nur die USA ab; analog zur Umsetzung in droneforecast/app.js
 // und trajectories. Vektor-Polygone statt Kachel-Bild; Farben sind eine
@@ -33,7 +35,7 @@ function faaLimitLabel(val, uom, code) {
 
 function faaAirspacePopup(layer) {
     const p = layer.feature.properties;
-    const title = p.NAME || p.IDENT || 'Luftraum';
+    const title = p.NAME || p.IDENT || I18n.t('map.airspace.unnamed');
     const cls = p.CLASS || p.TYPE_CODE || '';
     const lower = faaLimitLabel(p.LOWER_VAL, p.LOWER_UOM, p.LOWER_CODE);
     const upper = faaLimitLabel(p.UPPER_VAL, p.UPPER_UOM, p.UPPER_CODE);

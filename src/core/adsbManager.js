@@ -1,33 +1,36 @@
 import { AppState } from './state.js';
 import { Utils } from './utils.js';
-import { Settings } from './settings.js';
+import { getCapacitor } from './capacitor-adapter.js';
 import { I18n } from './i18n.js';
 
 let adsbInterval = null;
-const ADSB_ATTRIBUTION = 'ADS-B Data provided by <a href="https://www.adsbexchange.com/" target="_blank">ADSBexchange.com</a>';
+const ADSB_ATTRIBUTION = 'ADS-B Data provided by <a href="https://adsb.lol/" target="_blank">adsb.lol</a> (ODbL)';
+const ADSB_TIMEOUT_MS = 15_000;
 const ADSB_SEARCH_RADIUS_NM = 15;
 const ADSB_UPDATE_INTERVAL_MS = 10_000;
 
-const CORS_PROXIES = [
-    url => url,                                              // direkt (falls API CORS erlaubt)
-    url => `https://api.cors.lol/?url=${encodeURIComponent(url)}`,
-    url => `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
-    url => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
-];
-
-const apiHeaders = new Headers();
-apiHeaders.append("Accept", "application/json");
-
-async function fetchWithFallback(url) {
-    for (const proxy of CORS_PROXIES) {
-        try {
-            const response = await fetch(proxy(url), { headers: apiHeaders });
-            if (response.ok) return response;
-        } catch {
-            // nächsten Proxy versuchen
-        }
+/**
+ * Fragt adsb.lol direkt ab. In der App läuft die Anfrage nativ, weil adsb.lol keine CORS-Header
+ * sendet. Im Browser scheitert sie deshalb; fremde CORS-Proxys werden aus Datenschutzgründen
+ * nicht verwendet.
+ * @param {string} path - Pfad ab /v2/
+ * @returns {Promise<{status: number, data: object}>}
+ */
+async function fetchAdsb(path) {
+    const url = `https://api.adsb.lol/v2/${path}`;
+    const headers = { Accept: 'application/json' };
+    const { isNative, CapacitorHttp } = await getCapacitor();
+    if (isNative) {
+        const { status, data } = await CapacitorHttp.get({ url, headers, connectTimeout: ADSB_TIMEOUT_MS, readTimeout: ADSB_TIMEOUT_MS });
+        return { status, data: typeof data === 'string' && status === 200 ? JSON.parse(data) : data };
     }
-    throw new Error('Alle CORS-Proxies fehlgeschlagen');
+    let response;
+    try {
+        response = await fetch(url, { headers, signal: AbortSignal.timeout(ADSB_TIMEOUT_MS) });
+    } catch {
+        throw new Error(I18n.t('adsb.error_web_unavailable'));
+    }
+    return { status: response.status, data: response.ok ? await response.json() : null };
 }
 
 /**
@@ -55,16 +58,11 @@ export async function findAndSelectJumpShip() {
     Utils.handleMessage(I18n.t('adsb.searching'));
 
     try {
-        const pos = { lat: AppState.lastLat, lng: AppState.lastLng };
-        const apiUrl = `https://api.adsb.lol/v2/lat/${pos.lat}/lon/${pos.lng}/dist/${ADSB_SEARCH_RADIUS_NM}`;
-        const response = await fetchWithFallback(apiUrl);
-
-        if (!response.ok) {
-            const errorData = await response.json().catch(() => ({ msg: "Unbekannter API-Fehler" }));
-            throw new Error(`API Error ${response.status}: ${errorData.msg}`);
-        }
-
-        const data = await response.json();
+        // Auf ~1 km gerundet: Für den Suchradius reicht das, der genaue DIP bleibt auf dem Gerät
+        const lat = AppState.lastLat.toFixed(2);
+        const lng = AppState.lastLng.toFixed(2);
+        const { status, data } = await fetchAdsb(`lat/${lat}/lon/${lng}/dist/${ADSB_SEARCH_RADIUS_NM}`);
+        if (status !== 200) throw new Error(`HTTP ${status}`);
 
         if (!data.ac || data.ac.length === 0) {
             Utils.handleMessage(I18n.t('adsb.no_aircraft_found'));
@@ -112,17 +110,14 @@ export function startAircraftTracking(aircraft) {
 
     const updateAircraftPosition = async () => {
         try {
-            const apiUrl = `https://api.adsb.lol/v2/hex/${aircraft.icao24}`;
-            const response = await fetchWithFallback(apiUrl);
+            const { status, data } = await fetchAdsb(`hex/${aircraft.icao24}`);
 
-            if (response.status === 404) {
+            if (status === 404) {
                 stopAircraftTracking();
                 Utils.handleMessage(I18n.t('adsb.aircraft_lost', { callsign: aircraft.callsign }));
                 return;
             }
-            if (!response.ok) throw new Error(`API Error ${response.status}`);
-
-            const data = await response.json();
+            if (status !== 200) throw new Error(`HTTP ${status}`);
 
             if (data.ac && data.ac.length > 0) {
                 const state = data.ac[0];

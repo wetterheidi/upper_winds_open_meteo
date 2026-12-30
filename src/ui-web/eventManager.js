@@ -699,7 +699,7 @@ function setupResetCutAwayMarkerButton() {
                     AppState.cutAwayCircle = null;
                     console.log('Cleared cut-away circle');
                 }
-                document.getElementById('info').innerHTML = 'Right-click map to place cut-away marker';
+                document.getElementById('info').textContent = I18n.t('planner.place_cut_away_hint');
             }
         });
     }
@@ -725,7 +725,7 @@ function setupDeselectAllEnsembleButton() {
         AppState.ensembleModelsData = null;
         clearEnsembleVisualizations(); // Diese Funktion aus ensembleManager.js wird hier wiederverwendet
 
-        Utils.handleMessage(I18n.t('planner.deselect_all') + " " + I18n.t('status_success'));
+        Utils.handleMessage(I18n.t('planner.ensembles_cleared'));
     });
 }
 /**
@@ -1767,7 +1767,7 @@ function setupCacheSettings() {
                 },
                 onCancel: () => {
                     hideProgress();
-                    displayMessage(I18n.t('status_cancelled_all'));
+                    displayMessage(I18n.t('map.cache.status_cancelled_all'));
                 }
             });
         });
@@ -1775,6 +1775,11 @@ function setupCacheSettings() {
     } else {
         console.warn('recacheNowButton not found in DOM');
     }
+}
+/** Beschriftet den Theme-Button; der Schlüssel wird mitgeführt, damit ein Sprachwechsel den passenden Text setzt. */
+function setThemeButtonText(button, isDark) {
+    button.setAttribute('data-i18n', isDark ? 'settings.light_mode' : 'settings.dark_mode');
+    button.textContent = I18n.t(button.getAttribute('data-i18n'));
 }
 function setupThemeToggle() {
     const toggleButton = document.getElementById('theme-toggle');
@@ -1784,7 +1789,7 @@ function setupThemeToggle() {
     if (currentTheme) {
         body.setAttribute('data-theme', currentTheme);
         if (toggleButton) {
-            toggleButton.textContent = currentTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+            setThemeButtonText(toggleButton, currentTheme === 'dark');
         }
     }
 
@@ -1798,14 +1803,14 @@ function setupThemeToggle() {
                 // Von Dark zu Light wechseln
                 body.removeAttribute('data-theme');
                 localStorage.removeItem('theme');
-                toggleButton.textContent = 'Switch to Dark Mode';
+                setThemeButtonText(toggleButton, false);
                 newTheme = 'light';
                 newBaseMapName = 'Esri Street'; // Dein Standard für den Light Mode
             } else {
                 // Von Light zu Dark wechseln
                 body.setAttribute('data-theme', 'dark');
                 localStorage.setItem('theme', 'dark');
-                toggleButton.textContent = 'Switch to Light Mode';
+                setThemeButtonText(toggleButton, true);
                 newTheme = 'dark';
                 newBaseMapName = 'Esri Dark Gray'; // Deine neue dunkle Karte
             }
@@ -1905,7 +1910,7 @@ function setupHarpCoordInputEvents() {
             console.log('HARP placed via coords. JRT offsets reset to 0.');
 
             Settings.save();
-            Utils.handleMessage(I18n.t('planner.harp_manager') + " " + I18n.t('status_success'));
+            Utils.handleMessage(I18n.t('planner.harp_placed'));
             harpRadio.disabled = false;
             harpRadio.checked = true;
             document.dispatchEvent(new CustomEvent('ui:jumpMasterLineTargetChanged'));

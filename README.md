@@ -48,7 +48,7 @@ A web and mobile application for visualizing upper-level winds and atmospheric d
 - **Automatic Jump Recording:** Uses device accelerometer (via SensorManager) to detect freefall (based on jerk and acceleration) and landing (based on sustained low descent rate) to automatically record the jump track.
 - **Manual Recording:** Option to manually start and stop track recording.
 - **Track Saving:** Automatically saves recorded jump tracks locally as GPX files using the Capacitor Filesystem API. If writing fails or the app is closed meanwhile, the track is kept in the app and saved at the next start.
-- **ADSB Aircraft Tracking:** Find nearby aircraft via ADSBexchange API and track the selected jump ship's position, altitude, speed, and track live on the map.
+- **ADSB Aircraft Tracking:** Find nearby aircraft via the adsb.lol API and track the selected jump ship's position, altitude, speed, and track live on the map (mobile app only: adsb.lol does not allow requests from browsers, and third-party CORS proxies are deliberately not used).
 
 ### Code Architecture
 
@@ -94,10 +94,10 @@ The project utilizes a modular architecture optimized for web and mobile platfor
 1.  **Clone the Repository**
 2.  **Install Dependencies:** `npm install` (installs `live-server` for development)
 3.  **Start the Application:** `npm start` (runs the web version using `live-server`)
-4.  **No API Key Required**: Uses OpenMeteo’s free API, OpenStreetMap Nominatim/Overpass, ADSBexchange API, and Leaflet with various base map tiles. No keys needed.
+4.  **No API Key Required**: Uses OpenMeteo’s free API, OpenStreetMap Nominatim/Overpass, adsb.lol API, and Leaflet with various base map tiles. No keys needed.
 
 ## Warning
-Weather data is sourced from OpenMeteo and may contain inaccuracies. ADS-B data is from ADSBexchange and might be delayed or incomplete. **Always verify with official meteorological and aviation sources for critical applications like skydiving or flight planning.** This tool is for informational purposes only.
+Weather data is sourced from OpenMeteo and may contain inaccuracies. ADS-B data is from adsb.lol and might be delayed or incomplete. **Always verify with official meteorological and aviation sources for critical applications like skydiving or flight planning.** This tool is for informational purposes only.
 
 ## Technologies Used
 -   **Core:** Vanilla JavaScript (ES Modules)

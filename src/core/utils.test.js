@@ -162,6 +162,12 @@ describe('Utils', () => {
       expect(dms.dir).toBe('N');
     });
 
+    it('überträgt aufgerundete Sekunden und Minuten statt 60 anzuzeigen', () => {
+      expect(Utils.decimalToDms(48 + 7 / 60 + 59.7 / 3600, true)).toMatchObject({ deg: 48, min: 8, sec: 0 });
+      expect(Utils.decimalToDms(-(11 + 59 / 60 + 59.8 / 3600), false)).toMatchObject({ deg: 12, min: 0, sec: 0, dir: 'W' });
+      expect(Utils.decimalToDecimalMinutes(47.999999, true)).toMatchObject({ deg: 48, min: 0 });
+    });
+
     it('sollte DMS in Dezimalgrad umrechnen', () => {
       const decimal = Utils.dmsToDecimal(48, 7, 24.42, 'N');
       expect(decimal).toBeCloseTo(lat);

@@ -164,6 +164,7 @@ export function toggleManualRecording() {
     if (AppState.isManualRecording) {
         AppState.isManualRecording = false;
         if (manualButton) {
+            manualButton.setAttribute('data-i18n', 'tracking.btn_start_recording'); // für Sprachwechsel
             manualButton.textContent = I18n.t('tracking.btn_start_recording');
             manualButton.classList.remove('recording');
         }
@@ -182,6 +183,7 @@ export function toggleManualRecording() {
         AppState.isManualRecording = true;
         AppState.recordedTrackPoints = [];
         if (manualButton) {
+            manualButton.setAttribute('data-i18n', 'tracking.btn_stop_recording'); // für Sprachwechsel
             manualButton.textContent = I18n.t('tracking.btn_stop_recording');
             manualButton.classList.add('recording');
         }

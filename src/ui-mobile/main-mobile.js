@@ -54,7 +54,7 @@ L.Control.Coordinates = L.Control.extend({
         container.style.padding = '5px';
         container.style.borderRadius = '4px';
         container.style.boxShadow = '0 2px 5px rgba(0, 0, 0, 0.2)';
-        container.innerHTML = 'Move mouse over map';
+        container.textContent = I18n.t('map.move_mouse_over');
         this._container = container;
         return container;
     },
@@ -180,7 +180,7 @@ function initializeUIElements() {
     if (jumpMasterCheckbox) {
         jumpMasterCheckbox.disabled = !Settings.state.userSettings.trackPosition;
         jumpMasterCheckbox.style.opacity = jumpMasterCheckbox.disabled ? '0.5' : '1';
-        jumpMasterCheckbox.title = jumpMasterCheckbox.disabled ? 'Enable Live Tracking to use Jump Master Line' : '';
+        jumpMasterCheckbox.title = jumpMasterCheckbox.disabled ? I18n.t('jumpmaster.enable_tracking_hint') : '';
     }
 
     const directionSpan = document.getElementById('jumpRunTrackDirection');
@@ -217,16 +217,22 @@ function initializeUIElements() {
     updateUIState();
 }
 
+/** Setzt den Text eines Buttons samt Schlüssel, damit ein Sprachwechsel den Zustand nicht überschreibt. */
+function setButtonText(button, key) {
+    button.setAttribute('data-i18n', key);
+    button.textContent = I18n.t(key);
+}
+
 function updateLockStatesUI() {
     // Update Planner Tab Button
     const plannerTab = document.querySelector('.tab-button[data-panel="planner"]');
     if (plannerTab) {
         if (Settings.isFeatureUnlocked('planner')) {
             plannerTab.style.opacity = '1';
-            plannerTab.title = 'Planner';
+            plannerTab.title = I18n.t('panels.planner');
         } else {
             plannerTab.style.opacity = '0.5';
-            plannerTab.title = 'Feature locked. Tap to enter password.';
+            plannerTab.title = I18n.t('messages.feature_locked_hint');
         }
     }
 
@@ -235,10 +241,10 @@ function updateLockStatesUI() {
     if (dataTab) {
         if (Settings.isFeatureUnlocked('data')) {
             dataTab.style.opacity = '1';
-            dataTab.title = 'Data';
+            dataTab.title = I18n.t('panels.data');
         } else {
             dataTab.style.opacity = '0.5';
-            dataTab.title = 'Feature locked. Tap to enter password.';
+            dataTab.title = I18n.t('messages.feature_locked_hint');
         }
     }
 }
@@ -420,11 +426,11 @@ export function validateLegHeights(final, base, downwind) {
     const downwindVal = parseInt(downwind.value) || 300;
 
     if (baseVal <= finalVal) {
-        Utils.handleError(I18n.t('planner.base_leg_error'));
+        Utils.handleError(I18n.t('utils.base_leg_error'));
         return false;
     }
     if (downwindVal <= baseVal) {
-        Utils.handleError(I18n.t('planner.downwind_leg_error'));
+        Utils.handleError(I18n.t('utils.downwind_leg_error'));
         return false;
     }
     return true;
@@ -479,7 +485,7 @@ export function calculateMeanWind() {
             base: Math.round(Utils.convertHeight(baseHeight, heightUnit)),
             unit: heightUnit
         }));
-        document.getElementById('meanWindResult').innerHTML = 'Mean wind: N/A (Layer is below ground)';
+        document.getElementById('meanWindResult').textContent = I18n.t('weather.mean_wind_below_ground');
         return;
     }
 
@@ -1374,7 +1380,7 @@ function updateDashboardPanel(data) {
         const altitudeAGL = deviceAltitude - (AppState.lastAltitude || 0);
         const displayAltitude = Math.round(Utils.convertHeight(altitudeAGL, heightUnit));
         altitudeEl.textContent = displayAltitude;
-        altitudeUnitEl.textContent = `${heightUnit} abv DIP`;
+        altitudeUnitEl.textContent = `${heightUnit} ${I18n.t('dashboard.above_dip')}`;
 
         if (rangeEl && rangeUnitEl) {
             const rangeStatus = getDescentRateStatus(descentRateMps);
@@ -1651,7 +1657,7 @@ function setupAppEventListeners() {
             jumpMasterCheckbox.checked = false;
             jumpMasterCheckbox.disabled = true;
             jumpMasterCheckbox.style.opacity = '0.5';
-            jumpMasterCheckbox.title = 'Enable Live Tracking to use Jump Master Line';
+            jumpMasterCheckbox.title = I18n.t('jumpmaster.enable_tracking_hint');
         }
         if (Settings.state.userSettings.showJumpMasterLine) {
             Settings.state.userSettings.showJumpMasterLine = false;
@@ -2423,7 +2429,7 @@ function setupAppEventListeners() {
         const armButton = document.getElementById('arm-recording-button');
         const manualButton = document.getElementById('manual-recording-button');
         if (armButton) {
-            armButton.textContent = "Armed";
+            setButtonText(armButton, 'dashboard.armed');
             armButton.classList.add('armed');
             armButton.classList.remove('recording');
         }
@@ -2436,7 +2442,7 @@ function setupAppEventListeners() {
         const armButton = document.getElementById('arm-recording-button');
         const manualButton = document.getElementById('manual-recording-button');
         if (armButton) {
-            armButton.textContent = "Arm Recording";
+            setButtonText(armButton, 'dashboard.arm_recording');
             armButton.classList.remove('armed', 'recording');
         }
         if (manualButton) {
@@ -2456,10 +2462,10 @@ function setupAppEventListeners() {
             // Aktualisiert den Button-Text und die Optik
             const armButton = document.getElementById('arm-recording-button');
             if (armButton) {
-                armButton.textContent = "Recording...";
+                setButtonText(armButton, 'dashboard.recording');
                 armButton.classList.add('recording');
             }
-            Utils.handleMessage(I18n.t('tracking: freefall_detected')); // Informiert den Nutzer, dass die Aufzeichnung gestartet wurde
+            Utils.handleMessage(I18n.t('tracking.freefall_detected')); // Informiert den Nutzer, dass die Aufzeichnung gestartet wurde
         }
     });
 
@@ -2481,7 +2487,7 @@ function setupAppEventListeners() {
         // Button-Zustände zurücksetzen
         const manualButton = document.getElementById('manual-recording-button');
         if (manualButton) {
-            manualButton.textContent = "Start Recording";
+            setButtonText(manualButton, 'dashboard.start_recording');
             manualButton.classList.remove('recording');
         }
     });
@@ -2919,7 +2925,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     } catch (error) {
         console.error('[App] Fehler bei der Karteninitialisierung:', error);
-        displayError(I18n.t('messages.map_init_failed'));
+        displayError(I18n.t('map.map_init_failed'));
 
         // Fallback: Verwende eine Standardposition
         const fallbackLat = 51.505; // Beispiel: London
@@ -3011,6 +3017,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     document.addEventListener('ui:lockStateChanged', updateLockStatesUI);
+    document.addEventListener('i18n:loaded', updateLockStatesUI);
 
     setTimeout(() => {
         if (AppState.map) {

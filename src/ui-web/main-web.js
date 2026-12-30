@@ -44,7 +44,7 @@ L.Control.Coordinates = L.Control.extend({
         container.style.padding = '5px';
         container.style.borderRadius = '4px';
         container.style.boxShadow = '0 2px 5px rgba(0, 0, 0, 0.2)';
-        container.innerHTML = 'Move mouse over map';
+        container.textContent = I18n.t('map.move_mouse_over');
         this._container = container;
         return container;
     },
@@ -189,7 +189,7 @@ function initializeUIElements() {
     if (jumpMasterCheckbox) {
         jumpMasterCheckbox.disabled = !Settings.state.userSettings.trackPosition;
         jumpMasterCheckbox.style.opacity = jumpMasterCheckbox.disabled ? '0.5' : '1';
-        jumpMasterCheckbox.title = jumpMasterCheckbox.disabled ? 'Enable Live Tracking to use Jump Master Line' : '';
+        jumpMasterCheckbox.title = jumpMasterCheckbox.disabled ? I18n.t('jumpmaster.enable_tracking_hint') : '';
     }
 
     const directionSpan = document.getElementById('jumpRunTrackDirection');
@@ -395,11 +395,11 @@ export function validateLegHeights(final, base, downwind) {
     const downwindVal = parseInt(downwind.value) || 300;
 
     if (baseVal <= finalVal) {
-        Utils.handleError(I18n.t('planner.base_leg_error'));
+        Utils.handleError(I18n.t('utils.base_leg_error'));
         return false;
     }
     if (downwindVal <= baseVal) {
-        Utils.handleError(I18n.t('planner.downwind_leg_error'));
+        Utils.handleError(I18n.t('utils.downwind_leg_error'));
         return false;
     }
     return true;
@@ -457,7 +457,7 @@ export function calculateMeanWind() {
         }));
 
         // Setze das Ergebnisfeld auf einen klaren Status
-        document.getElementById('meanWindResult').innerHTML = 'Mean wind: N/A (Layer is below ground)';
+        document.getElementById('meanWindResult').textContent = I18n.t('weather.mean_wind_below_ground');
 
         return;
     }
@@ -1012,10 +1012,10 @@ function updateLockStatesUI() {
     if (plannerIcon) {
         if (Settings.isFeatureUnlocked('planner')) {
             plannerIcon.style.opacity = '1';
-            plannerIcon.title = 'Planner';
+            plannerIcon.title = I18n.t('panels.planner');
         } else {
             plannerIcon.style.opacity = '0.5';
-            plannerIcon.title = 'Feature locked. Click to enter password.';
+            plannerIcon.title = I18n.t('messages.feature_locked_hint');
         }
     }
 
@@ -1024,10 +1024,10 @@ function updateLockStatesUI() {
     if (dataIcon) {
         if (Settings.isFeatureUnlocked('data')) {
             dataIcon.style.opacity = '1';
-            dataIcon.title = 'Data';
+            dataIcon.title = I18n.t('panels.data');
         } else {
             dataIcon.style.opacity = '0.5';
-            dataIcon.title = 'Feature locked. Click to enter password.';
+            dataIcon.title = I18n.t('messages.feature_locked_hint');
         }
     }
 }
@@ -1405,7 +1405,7 @@ function setupAppEventListeners() {
             jumpMasterCheckbox.checked = false;
             jumpMasterCheckbox.disabled = true;
             jumpMasterCheckbox.style.opacity = '0.5';
-            jumpMasterCheckbox.title = 'Enable Live Tracking to use Jump Master Line';
+            jumpMasterCheckbox.title = I18n.t('jumpmaster.enable_tracking_hint');
         }
         if (Settings.state.userSettings.showJumpMasterLine) {
             Settings.state.userSettings.showJumpMasterLine = false;
@@ -1596,7 +1596,7 @@ function setupAppEventListeners() {
             }
         } catch (error) {
             console.error('Error during slider update:', error);
-            displayError(I18n.t('errors.slider_update_error', { error: error.message }));
+            displayError(I18n.t('messages.slider_update_error', { error: error.message }));
         }
     });
 
@@ -2400,6 +2400,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     document.addEventListener('ui:lockStateChanged', updateLockStatesUI);
+    document.addEventListener('i18n:loaded', updateLockStatesUI);
 });
 
 // =================================================================

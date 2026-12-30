@@ -38,7 +38,7 @@ export const Settings = {
      * @type {object}
      */
     defaultSettings: {
-        language: 'en',
+        language: null, // null = Browsersprache (s. I18n.initialize)
         model: 'icon_global',
         refLevel: 'AGL',
         heightUnit: 'm',

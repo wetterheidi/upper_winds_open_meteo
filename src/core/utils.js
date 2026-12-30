@@ -1083,6 +1083,8 @@ export class Utils {
         const min = (absolute - deg) * 60;
         const dir = isLat ? (decimal >= 0 ? 'N' : 'S') : (decimal >= 0 ? 'E' : 'W');
 
+        // Angezeigt werden drei Nachkommastellen: 59.9996' nicht als 60.000' ausgeben
+        if (min >= 59.9995) return { deg: deg + 1, min: 0, dir };
         return { deg, min, dir };
     }
 
@@ -1093,9 +1095,12 @@ export class Utils {
             throw new Error('Invalid coordinate for DMS conversion');
         }
         const absolute = Math.abs(decimal);
-        const deg = Math.floor(absolute);
-        const min = Math.floor((absolute - deg) * 60);
-        const sec = ((absolute - deg) * 3600) - (min * 60);
+        let deg = Math.floor(absolute);
+        let min = Math.floor((absolute - deg) * 60);
+        let sec = ((absolute - deg) * 3600) - (min * 60);
+        // Angezeigt werden ganze Sekunden: 59.7" nicht als 60" ausgeben, sondern übertragen
+        if (sec >= 59.5) { sec = 0; min++; }
+        if (min === 60) { min = 0; deg++; }
         const dir = isLat ? (decimal >= 0 ? 'N' : 'S') : (decimal >= 0 ? 'E' : 'W');
 
         if (isNaN(deg) || isNaN(min) || isNaN(sec)) {

@@ -6,7 +6,7 @@
 import { Geolocation } from '@capacitor/geolocation';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Browser } from '@capacitor/browser';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { BackgroundGeolocation } from '@capacitor-community/background-geolocation';
 
@@ -54,6 +54,7 @@ async function loadModules() {
                 Directory,
                 Browser,
                 Capacitor,
+                CapacitorHttp,
                 App,
                 BackgroundGeolocation,
                 isNative: true,

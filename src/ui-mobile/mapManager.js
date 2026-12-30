@@ -1266,6 +1266,7 @@ const HeadingUpControl = L.Control.extend({
         this._btn = btn;
         this._container = container;
         this._updateStyle();
+        document.addEventListener('i18n:loaded', () => this._updateStyle());
         return container;
     },
     setVisible: function (visible) {
@@ -1274,7 +1275,7 @@ const HeadingUpControl = L.Control.extend({
     _updateStyle: function () {
         const active = Settings.state.userSettings.headingUp;
         this._btn.textContent = active ? 'HDG' : 'N Up';
-        this._btn.title = active ? 'Heading Up aktiv – tippen für North Up' : 'North Up – tippen für Heading Up';
+        this._btn.title = I18n.t(active ? 'map.heading_up_active' : 'map.north_up_active');
         this._btn.style.color = active ? '#2979ff' : '';
         this._btn.style.background = active ? 'rgba(41,121,255,0.1)' : '';
     }
