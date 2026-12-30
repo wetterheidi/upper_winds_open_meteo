@@ -9,6 +9,7 @@ import { UI_DEFAULTS, SMOOTHING_DEFAULTS } from './constants.js';
 import { AppState } from './state.js';
 import { Utils } from './utils.js';
 import { getCapacitor } from './capacitor-adapter.js';
+import { EXIT_LOOKBACK_S, findExit, findFallStart, findLanding } from './jumpDetector.js';
 import { DateTime } from 'luxon';
 import { saveRecordedTrack } from './trackManager.js';
 import { showDisclosureModal } from '../ui-mobile/ui.js';
@@ -28,6 +29,9 @@ let gpsBufferAppStateListener = null;
 
 /** Beginn der laufenden Aufzeichnung (ms); ältere Punkte aus dem GPS-Puffer gehören nicht in den Track. */
 let recordingStartedAt = 0;
+
+/** Letzte Punkte im scharfen Zustand; daraus wird der Exit rückwirkend bestimmt. */
+let armedPoints = [];
 
 /**
  * Startet die kontinuierliche Abfrage der GPS-Position des Geräts.
@@ -216,7 +220,8 @@ async function _syncWakeLock() {
 }
 
 /**
- * Beginnt eine Aufzeichnung mit leerem Track und startet bei Bedarf das Tracking.
+ * Beginnt eine Aufzeichnung und startet bei Bedarf das Tracking. Manuell beginnt der Track leer,
+ * automatisch mit den bereits vorliegenden Punkten seit dem Exit.
  * Eine laufende Aufzeichnung bleibt unangetastet.
  * @param {'manual'|'auto'} mode
  * @returns {boolean} true, wenn eine neue Aufzeichnung begonnen hat.
@@ -225,11 +230,44 @@ export function startRecording(mode) {
     if (AppState.isManualRecording || AppState.isAutoRecording) return false;
     AppState.isManualRecording = mode === 'manual';
     AppState.isAutoRecording = mode === 'auto';
-    AppState.recordedTrackPoints = [];
-    recordingStartedAt = Date.now();
+    // Automatisch: ab dem Exit, der beim Erkennen schon einige Sekunden zurückliegt
+    AppState.recordedTrackPoints = mode === 'auto' ? armedPoints.slice(findFallStart(armedPoints)) : [];
+    recordingStartedAt = AppState.recordedTrackPoints[0]?.time.toMillis() ?? Date.now();
+    armedPoints = [];
     startPositionTracking();
     document.dispatchEvent(new CustomEvent('recording:changed'));
     return true;
+}
+
+/** Verwirft die im scharfen Zustand gemerkten Punkte (beim Scharfschalten). */
+export function clearArmedPoints() {
+    armedPoints = [];
+}
+
+/**
+ * Merkt sich Punkte im scharfen Zustand und sucht darin nach einem Exit. Funktioniert allein mit
+ * GPS, also auch bei gesperrtem Display, wenn die Bewegungssensoren keine Daten liefern.
+ * @param {object[]} points - Neue Punkte (einzeln live oder gesammelt aus dem Android-Puffer).
+ * @private
+ */
+function _watchForExit(points) {
+    const known = new Set(armedPoints.map(p => p.time.toMillis()));
+    armedPoints.push(...points.filter(p => !known.has(p.time.toMillis())));
+    armedPoints.sort((a, b) => a.time.toMillis() - b.time.toMillis());
+
+    const exit = findExit(armedPoints);
+    if (exit !== -1) {
+        const track = armedPoints.slice(exit);
+        document.dispatchEvent(new CustomEvent('sensor:freefall_detected'));
+        if (AppState.isAutoRecording) {
+            AppState.recordedTrackPoints = track;
+            recordingStartedAt = track[0].time.toMillis();
+        }
+        armedPoints = [];
+        return;
+    }
+    const newest = armedPoints[armedPoints.length - 1]?.time.toMillis();
+    armedPoints = armedPoints.filter(p => newest - p.time.toMillis() <= EXIT_LOOKBACK_S * 1000);
 }
 
 /**
@@ -422,18 +460,21 @@ const debouncedPositionUpdate = Utils.debounce(async (position) => {
 
     console.log('[LiveTrackingManager] Dispatching tracking:positionUpdated with data:', event.detail);
 
+    // GPS-Zeit wie im nativen Puffer, damit processGPSBuffer() doppelte Punkte erkennt
+    const trackPoint = {
+        lat: latitude,
+        lng: longitude,
+        ele: correctedAltitude,
+        time: DateTime.fromMillis(position.timestamp || currentTime, { zone: 'utc' })
+    };
     if (AppState.isAutoRecording || AppState.isManualRecording) {
         console.log(`Recording point. Live Altitude (deviceAltitude): ${deviceAltitude}, DIP Altitude (lastAltitude): ${AppState.lastAltitude}`);
 
-        AppState.recordedTrackPoints.push({
-            lat: latitude,
-            lng: longitude,
-            ele: correctedAltitude,
-            // GPS-Zeit wie im nativen Puffer, damit processGPSBuffer() doppelte Punkte erkennt
-            time: DateTime.fromMillis(position.timestamp || currentTime, { zone: 'utc' })
-        });
+        AppState.recordedTrackPoints.push(trackPoint);
 
         document.dispatchEvent(new CustomEvent('track:point_added'));
+    } else if (AppState.isArmed) {
+        _watchForExit([trackPoint]);
     }
 
     document.dispatchEvent(event);
@@ -499,36 +540,43 @@ async function processGPSBuffer() {
         if (!result.data || !result.data.trim()) return;
 
         const lines = result.data.trim().split('\n').filter(l => l.trim());
-        let added = 0;
-
+        const points = [];
         for (const line of lines) {
             try {
                 const p = JSON.parse(line);
                 if (!p.lat || !p.lon || !p.time) continue;
-                if (p.time < recordingStartedAt) continue; // z. B. Steigflug vor der Aufzeichnung
-
-                // Deduplizierung: Zeitstempel bereits im Track vorhanden? (±500 ms)
-                const alreadyExists = AppState.recordedTrackPoints.some(
-                    tp => Math.abs(tp.time.toMillis() - p.time) < 500
-                );
-                if (alreadyExists) continue;
-
-                if (AppState.isAutoRecording || AppState.isManualRecording) {
-                    AppState.recordedTrackPoints.push({
-                        lat: p.lat,
-                        lng: p.lon,
-                        ele: _correctAltitude(p.alt ?? null),
-                        time: DateTime.fromMillis(p.time, { zone: 'utc' })
-                    });
-                    added++;
-                }
+                points.push({
+                    lat: p.lat,
+                    lng: p.lon,
+                    ele: _correctAltitude(p.alt ?? null),
+                    time: DateTime.fromMillis(p.time, { zone: 'utc' })
+                });
             } catch (_) { /* Fehlerhafte Zeile überspringen */ }
         }
 
-        if (added > 0) {
-            AppState.recordedTrackPoints.sort((a, b) => a.time.toMillis() - b.time.toMillis());
-            console.log(`[LiveTrackingManager] GPS-Puffer: ${added} Punkte nachgeladen.`);
-            document.dispatchEvent(new CustomEvent('track:point_added'));
+        if (AppState.isAutoRecording || AppState.isManualRecording) {
+            const track = AppState.recordedTrackPoints;
+            // Nichts von vor der Aufzeichnung (z. B. Steigflug), nichts doppelt (±500 ms)
+            const missing = points.filter(p => p.time.toMillis() >= recordingStartedAt
+                && !track.some(tp => Math.abs(tp.time.toMillis() - p.time.toMillis()) < 500));
+            if (missing.length > 0) {
+                track.push(...missing);
+                track.sort((a, b) => a.time.toMillis() - b.time.toMillis());
+                console.log(`[LiveTrackingManager] GPS-Puffer: ${missing.length} Punkte nachgeladen.`);
+                document.dispatchEvent(new CustomEvent('track:point_added'));
+            }
+        } else if (AppState.isArmed) {
+            _watchForExit(points);
+            if (AppState.isAutoRecording) document.dispatchEvent(new CustomEvent('track:point_added'));
+        }
+
+        // War das Handy bis nach der Landung gesperrt, endet der Track rückwirkend an der Landung
+        if (AppState.isAutoRecording) {
+            const landing = findLanding(AppState.recordedTrackPoints);
+            if (landing !== -1) {
+                AppState.recordedTrackPoints.length = landing + 1;
+                document.dispatchEvent(new CustomEvent('sensor:landing_detected'));
+            }
         }
 
         await Filesystem.deleteFile({ path: 'gps_buffer.jsonl', directory: Directory.Data });

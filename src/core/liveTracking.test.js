@@ -16,7 +16,7 @@ vi.mock('@capacitor/filesystem', () => ({ Filesystem: { readFile: async () => { 
 import { AppState } from './state.js';
 import { Settings } from './settings.js';
 import { Utils } from './utils.js';
-import { startPositionTracking, stopPositionTracking, startRecording, stopRecording, toggleManualRecording } from './liveTrackingManager.js';
+import { clearArmedPoints, startPositionTracking, stopPositionTracking, startRecording, stopRecording, toggleManualRecording } from './liveTrackingManager.js';
 
 let watchers, pendingAdds, wakeLock, events;
 beforeEach(() => {
@@ -134,5 +134,63 @@ describe('Punkte aus dem Android-Hintergrundpuffer', () => {
         await buffer.resume({ isActive: true });
 
         expect(AppState.recordedTrackPoints.map(p => p.ele)).toEqual([600, 610, null]);
+    });
+});
+
+describe('Automatische Aufzeichnung bei gesperrtem Display (nur GPS)', () => {
+    const t0 = Date.now();
+    const rates = [...Array(60).fill(-4), 12, 22, 31, 35, 30, 18, 11, 8, 6, ...Array(60).fill(5)]; // Steigflug, HAHO-Exit, Schirm
+    const flight = (extra = []) => {
+        let alt = 4000;
+        return [...rates, ...extra].map((rate, i) => ({ alt: alt -= rate, time: t0 + i * 1000 }));
+    };
+    const exitTime = t0 + 59 * 1000;
+
+    beforeEach(async () => {
+        const marker = { addTo() { return this; }, setLatLng() { }, setIcon() { } };
+        vi.stubGlobal('L', { marker: () => marker, circle: () => marker, divIcon: () => ({}) });
+        Object.assign(AppState, { map: { distance: () => 0, removeLayer() { } }, lastAltitude: 600, altitudeCorrectionPerformed: true, isArmed: true });
+        clearArmedPoints();
+        // wie main-mobile.js
+        document.dispatchEvent = (e) => {
+            events.push(e.type);
+            if (e.type === 'sensor:freefall_detected' && AppState.isArmed) { startRecording('auto'); AppState.isArmed = false; }
+            if (e.type === 'sensor:landing_detected') stopRecording();
+        };
+        const start = startPositionTracking();
+        await addRequested(1);
+        pendingAdds[0]();
+        await start;
+    });
+    afterEach(() => { AppState.isArmed = false; });
+
+    const resumeWith = (points) => {
+        buffer.data = points.map(p => JSON.stringify({ lat: 48, lon: 11, ...p })).join('\n');
+        return buffer.resume({ isActive: true });
+    };
+
+    it('beginnt den Track rückwirkend am Exit, ohne Steigflug', async () => {
+        await resumeWith(flight());
+        expect(AppState.isAutoRecording).toBe(true);
+        expect(AppState.recordedTrackPoints[0].time.toMillis()).toBe(exitTime);
+        expect(AppState.recordedTrackPoints).toHaveLength(rates.length - 59);
+        expect(saveRecordedTrack).not.toHaveBeenCalled();
+    });
+
+    it('speichert einen vollständig verschlafenen Sprung von Exit bis Landung', async () => {
+        let saved;
+        saveRecordedTrack.mockImplementationOnce(() => { saved = AppState.recordedTrackPoints; });
+        await resumeWith(flight(Array(600).fill(0)));
+        expect(saved[0].time.toMillis()).toBe(exitTime);
+        const end = saved[saved.length - 1].time.toMillis();
+        expect(end).toBeGreaterThan(t0 + rates.length * 1000);
+        expect(end).toBeLessThan(t0 + (rates.length + 20) * 1000);
+        expect(AppState.isAutoRecording).toBe(false);
+    });
+
+    it('zeichnet ohne Exit nichts auf', async () => {
+        await resumeWith(flight().slice(0, 60));
+        expect(AppState.isAutoRecording).toBe(false);
+        expect(AppState.recordedTrackPoints).toHaveLength(0);
     });
 });

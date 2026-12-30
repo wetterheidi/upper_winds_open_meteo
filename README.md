@@ -45,7 +45,7 @@ A web and mobile application for visualizing upper-level winds and atmospheric d
 ### Live Tracking & Native Features (Mobile App)
 - **Live GPS Tracking:** Real-time tracking of the device's position using Capacitor Geolocation.
 - **Jump Master Line:** Displays a line from the current live position to the DIP or HARP, showing bearing, distance, and time-to-target.
-- **Automatic Jump Recording:** Uses device accelerometer (via SensorManager) to detect freefall (based on jerk and acceleration) and landing (based on sustained low descent rate) to automatically record the jump track.
+- **Automatic Jump Recording:** Uses device accelerometer (via SensorManager) to detect freefall (based on jerk and acceleration) and landing (based on sustained low descent rate) to automatically record the jump track. In addition, the exit is detected from GPS data alone (`jumpDetector.js`), which also works with a locked screen and for HAHO jumps; the track then starts retroactively at the exit.
 - **Manual Recording:** Option to manually start and stop track recording.
 - **Track Saving:** Automatically saves recorded jump tracks locally as GPX files using the Capacitor Filesystem API. If writing fails or the app is closed meanwhile, the track is kept in the app and saved at the next start.
 - **ADSB Aircraft Tracking:** Find nearby aircraft via the adsb.lol API and track the selected jump ship's position, altitude, speed, and track live on the map (mobile app only: adsb.lol does not allow requests from browsers, and third-party CORS proxies are deliberately not used).
@@ -61,6 +61,7 @@ The project utilizes a modular architecture optimized for web and mobile platfor
 * **`heightUnits.js`**: Single place for the m/ft unit of planner heights. Input fields and stored settings are always in the selected height unit; read them for calculations or exports via `getHeightSettingMeters` / `storedHeightToMeters`.
 * **`weatherManager.js`**: Handles fetching and interpolation of weather data from Open-Meteo. Includes cloud layer analysis and the ICON fallback when api.open-meteo.com is down (outage flag in `openMeteoServers.js`).
 * **`soundingManager.js`**: Prog temps from tlogpviewer.wetterheidi.de as automatic substitute when the ICON model-level server fails (model levels → prog temp → pressure levels). Used only for the same ICON model within 20 km of an ordered site, with similar elevation, a recent run (D2 9 h, EU 12 h, Global 15 h) and a forecast that covers the selected time.
+* **`jumpDetector.js`**: Pure detection of exit and landing from GPS points; used by `liveTrackingManager.js` while the system is armed.
 * **`jumpPlanner.js`**: Contains pure calculation logic for skydiving aspects (freefall, canopy, JRT, landing pattern, cutaway, terrain analysis).
 * **`locationManager.js`**: Logic for location search (Open-Meteo Geocoding, Overpass API for POIs) and management of favorites/history.
 * **`ensembleManager.js`**: Manages fetching, processing, and preparing data for ensemble forecasts. Matches the main forecast by timestamp (not slider index) and refetches when the DIP or the historical date changes.

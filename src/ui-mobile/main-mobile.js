@@ -1814,7 +1814,7 @@ function setupAppEventListeners() {
         mapManager.updateLiveFollow(event.detail.latitude, event.detail.longitude);
         mapManager.updateHeadingUp(event.detail.gpsHeading, event.detail.directionDeg, event.detail.speedMs);
         if (AppState.isAutoRecording) {
-            SensorManager.checkLanding(event.detail.rateOfClimbMps);
+            SensorManager.checkLanding(event.detail.rateOfClimbMps, { lat: event.detail.latitude, lng: event.detail.longitude });
         }
     });
 
@@ -2446,12 +2446,15 @@ function setupAppEventListeners() {
 
     ['sensor:armed', 'sensor:disarmed', 'recording:changed'].forEach(name => document.addEventListener(name, updateRecordingButtons));
 
+    document.addEventListener('sensor:armed', liveTrackingManager.clearArmedPoints);
+
     document.addEventListener('sensor:freefall_detected', () => {
         // Eine bereits laufende (manuelle) Aufzeichnung läuft einfach weiter
         if (AppState.isArmed && liveTrackingManager.startRecording('auto')) {
             console.log("Freefall detected, starting automatic recording...");
             Utils.handleMessage(I18n.t('tracking.freefall_detected')); // Informiert den Nutzer, dass die Aufzeichnung gestartet wurde
         }
+        SensorManager.disarm(); // auch bei Erkennung über GPS
     });
 
     document.addEventListener('track:point_added', () => {

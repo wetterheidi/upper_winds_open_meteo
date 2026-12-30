@@ -7,6 +7,7 @@
 import { AppState } from '../core/state.js';
 import { Utils } from '../core/utils.js';
 import { I18n } from '../core/i18n.js';
+import { groundSpeed, LANDING_MAX_SPEED } from '../core/jumpDetector.js';
 
 // ===================================================================
 // 1. Modul-Konstanten & Zustand
@@ -29,6 +30,7 @@ let sensorApi = null; // Hält entweder den Sensor oder den Event-Listener-Namen
 let lastX = 0, lastY = 0, lastZ = 0;
 let lastTimestamp = 0;
 let landingStartTimestamp = null;
+let landingStartPosition = null;
 let jerkDetectionTimeout = null;
 let lastDescentRate = 0;
 
@@ -101,9 +103,12 @@ export const SensorManager = {
 
     /**
      * Überprüft bei jeder Positionsaktualisierung, ob eine Landung stattgefunden hat.
+     * Bedingung: 10 s lang kaum Steigen oder Sinken und dabei im Mittel weniger als 2 m/s über Grund.
+     * Ohne die zweite Bedingung gälte ruhige Schirmfahrt im Aufwind (HAHO) als Landung.
      * @param {number} descentRateMps - Die aktuelle Sinkrate in m/s.
+     * @param {{lat: number, lng: number}} position - Die aktuelle Position.
      */
-    checkLanding(descentRateMps) {
+    checkLanding(descentRateMps, position) {
         if (!AppState.isAutoRecording) return;
         const MIN_POINTS_BEFORE_LANDING_CHECK = 10;
         if (AppState.recordedTrackPoints.length < MIN_POINTS_BEFORE_LANDING_CHECK) return;
@@ -111,7 +116,13 @@ export const SensorManager = {
         if (Math.abs(descentRateMps) < LANDING_THRESHOLD) {
             if (landingStartTimestamp === null) {
                 landingStartTimestamp = performance.now();
-            } else if ((performance.now() - landingStartTimestamp) / 1000 >= LANDING_DURATION) {
+                landingStartPosition = position;
+                return;
+            }
+            const seconds = (performance.now() - landingStartTimestamp) / 1000;
+            if (seconds < LANDING_DURATION) return;
+            landingStartTimestamp = null; // sonst beginnen die 10 s neu
+            if (groundSpeed(landingStartPosition, position, seconds) < LANDING_MAX_SPEED) {
                 console.log("Landing detected! Stopping recording.");
                 document.dispatchEvent(new CustomEvent('sensor:landing_detected'));
             }
