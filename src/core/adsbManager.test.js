@@ -110,6 +110,60 @@ describe('Verfolgung', () => {
     });
 });
 
+describe('Hinweis bei verlorenem Kontakt', () => {
+    let now, hints;
+    const track = async () => {
+        const { utils } = await fresh();
+        const { I18n } = await import('./i18n.js');
+        vi.spyOn(I18n, 't').mockImplementation(key => key);
+        hints = () => utils.handleMessage.mock.calls.filter(c => c[0] === 'adsb.contact_lost').length;
+        adsb.startAircraftTracking({ icao24: 'abc123', callsign: 'DROP1', lat: 48, lon: 11 });
+        await vi.advanceTimersByTimeAsync(0);
+    };
+    const wait = (s) => vi.advanceTimersByTimeAsync(s * 1000);
+
+    it('kommt nach einer Minute genau einmal, die Verfolgung läuft weiter', async () => {
+        await track();
+        get.mockResolvedValue(ok([]));
+        await wait(50);
+        expect(hints()).toBe(0);
+        await wait(120);
+        expect(hints()).toBe(1);
+        const calls = get.mock.calls.length;
+        await wait(10);
+        expect(get.mock.calls.length).toBe(calls + 1);
+    });
+
+    it('erkennt auch eine veraltete Position, die der Dienst noch mitliefert', async () => {
+        await track();
+        now = Date.now();
+        get.mockImplementation(async () => ok([{ ...AC, seen_pos: (Date.now() - now) / 1000 }]));
+        await wait(60);
+        expect(hints()).toBe(1);
+    });
+
+    it('kommt nach neuem Kontakt bei erneutem Verlust wieder', async () => {
+        await track();
+        get.mockResolvedValue(ok([]));
+        await wait(70);
+        get.mockResolvedValue(ok());
+        await wait(10);
+        get.mockResolvedValue(ok([]));
+        await wait(70);
+        expect(hints()).toBe(2);
+    });
+
+    it('kommt nicht bei laufendem Empfang und nicht nach dem Stoppen', async () => {
+        await track();
+        await wait(180);
+        get.mockResolvedValue(ok([]));
+        await wait(30);
+        adsb.stopAircraftTracking();
+        await wait(120);
+        expect(hints()).toBe(0);
+    });
+});
+
 describe('Flugzeugsuche im Browser', () => {
     beforeEach(() => {
         native.isNative = false;

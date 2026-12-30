@@ -477,6 +477,7 @@
         "no_aircraft_found": "No aircraft found nearby.",
         "error_fetch_failed": "Could not retrieve aircraft data: {error}",
         "tracking_started": "Tracking {callsign}...",
+        "contact_lost": "No new position from {callsign} for one minute. The map shows the last known position.",
         "btn_stop": "Stop ADSB Tracking",
         "btn_find": "Find Aircraft",
         "altitude": "Altitude",

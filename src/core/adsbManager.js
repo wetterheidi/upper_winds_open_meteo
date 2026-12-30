@@ -8,6 +8,7 @@ const ADSB_ATTRIBUTION = 'ADS-B data: <a href="https://adsb.lol/" target="_blank
 const ADSB_TIMEOUT_MS = 15_000;
 const ADSB_SEARCH_RADIUS_NM = 15;
 const ADSB_UPDATE_INTERVAL_MS = 10_000;
+const ADSB_CONTACT_LOST_MS = 60_000;
 // So lange wird ein ausgefallener Dienst übersprungen, damit nicht jede Abfrage erneut auf ihn wartet
 const ADSB_RETRY_AFTER_MS = 10 * 60_000;
 
@@ -145,6 +146,8 @@ export function startAircraftTracking(aircraft) {
 
     let interval = null;
     let requestRunning = false;
+    let lastPositionTime = Date.now();
+    let contactLostReported = false;
     const updateAircraftPosition = async () => {
         // Beim Wechsel des Dienstes kann eine Abfrage länger dauern als das Intervall
         if (requestRunning) return;
@@ -163,6 +166,8 @@ export function startAircraftTracking(aircraft) {
                 };
 
                 if (updatedAircraft.lat && updatedAircraft.lon) {
+                    // seen_pos = Alter der Position in Sekunden; verlorene Flugzeuge werden noch eine Weile mitgeliefert
+                    lastPositionTime = Math.max(lastPositionTime, Date.now() - (state.seen_pos ?? 0) * 1000);
                     AppState.adsbTrackPoints.push([updatedAircraft.lat, updatedAircraft.lon]);
                     dispatchAdsbEvent('adsb:aircraftUpdated', { aircraft: updatedAircraft });
                 }
@@ -172,6 +177,13 @@ export function startAircraftTracking(aircraft) {
         } finally {
             requestRunning = false;
         }
+
+        if (adsbInterval !== interval) return;
+        const contactLost = Date.now() - lastPositionTime >= ADSB_CONTACT_LOST_MS;
+        if (contactLost && !contactLostReported) {
+            Utils.handleMessage(I18n.t('adsb.contact_lost', { callsign: aircraft.callsign }));
+        }
+        contactLostReported = contactLost;
     };
 
     interval = adsbInterval = setInterval(updateAircraftPosition, ADSB_UPDATE_INTERVAL_MS);
