@@ -110,6 +110,22 @@ describe('Verfolgung', () => {
     });
 });
 
+describe('Flugzeuge am Boden', () => {
+    it('zeigt "am Boden" statt einer Höhe und sortiert sie ans Ende', async () => {
+        await fresh();
+        const { I18n } = await import('./i18n.js');
+        vi.spyOn(I18n, 't').mockImplementation(key => key);
+        const format = (altitude, unit) => adsb.formatAircraftAltitude({ altitude }, unit);
+        expect(format('ground', 'm')).toBe('adsb.on_ground');
+        expect(format('ground', 'ft')).toBe('adsb.on_ground');
+        expect(format(undefined, 'm')).toBe('N/A');
+        expect(format(10000, 'm')).toBe('3048 m');
+        expect(format(10000, 'ft')).toBe('10000 ft');
+        const list = ['ground', 500, 'ground', 36000, -50].map(altitude => ({ altitude }));
+        expect(list.sort(adsb.compareByAltitude).map(a => a.altitude)).toEqual([36000, 500, -50, 'ground', 'ground']);
+    });
+});
+
 describe('Hinweis bei verlorenem Kontakt', () => {
     let now, hints;
     const track = async () => {
@@ -171,6 +187,7 @@ describe('Flugzeugsuche im Browser', () => {
     });
 
     it('fragt ohne eigene Weiterleitung keinen Dienst ab', async () => {
+        vi.stubEnv('VITE_ADSB_PROXY', '');
         const { utils } = await fresh();
         await adsb.findAndSelectJumpShip();
         expect(fetch).not.toHaveBeenCalled();

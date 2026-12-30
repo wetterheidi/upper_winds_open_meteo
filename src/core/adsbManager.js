@@ -80,6 +80,25 @@ function dispatchAdsbEvent(eventName, detail = {}) {
     document.dispatchEvent(new CustomEvent(eventName, { detail, bubbles: true }));
 }
 
+// Am Boden liefern die Dienste als Höhe das Wort "ground" statt einer Zahl
+export const isOnGround = (aircraft) => aircraft.altitude === 'ground';
+
+/**
+ * @param {object} aircraft
+ * @param {'m'|'ft'} unit
+ * @returns {string} Höhe mit Einheit, "am Boden" oder "N/A"
+ */
+export function formatAircraftAltitude(aircraft, unit) {
+    if (isOnGround(aircraft)) return I18n.t('adsb.on_ground');
+    if (!Number.isFinite(aircraft.altitude)) return 'N/A';
+    return unit === 'm' ? `${Math.round(aircraft.altitude * 0.3048)} m` : `${aircraft.altitude} ft`;
+}
+
+/** Sortierung für die Auswahlliste: höchstes Flugzeug zuerst, am Boden zuletzt. */
+export function compareByAltitude(a, b) {
+    return (isOnGround(a) - isOnGround(b)) || (isOnGround(a) ? 0 : b.altitude - a.altitude);
+}
+
 export async function findAndSelectJumpShip() {
     if (adsbInterval) {
         stopAircraftTracking();

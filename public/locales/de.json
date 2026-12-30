@@ -484,6 +484,7 @@
         "speed": "Geschwindigkeit",
         "vs": "Steig-/Sinkrate",
         "level": "Horizontal",
+        "on_ground": "am Boden",
         "error_web_unavailable": "Die Flugzeugsuche ist im Browser derzeit nicht möglich. Bitte die DZMaster-App verwenden."
     },
     "autoupdate": {

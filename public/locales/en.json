@@ -484,6 +484,7 @@
         "speed": "Speed",
         "vs": "V/S",
         "level": "Level",
+        "on_ground": "on the ground",
         "error_web_unavailable": "The aircraft search is currently not available in the browser. Please use the DZMaster app."
     },
     "autoupdate": {

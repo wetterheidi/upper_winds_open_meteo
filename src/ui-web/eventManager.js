@@ -1956,11 +1956,11 @@ function setupAdsbEvents() {
         if (!modal || !list || !cancelBtn) return;
 
         list.innerHTML = '';
-        aircraftList.sort((a, b) => b.altitude - a.altitude);
+        aircraftList.sort(AdsbManager.compareByAltitude);
 
         aircraftList.forEach(ac => {
             const li = document.createElement('li');
-            li.textContent = `${ac.callsign} / ${ac.altitude} ft`;
+            li.textContent = `${ac.callsign} / ${AdsbManager.formatAircraftAltitude(ac, 'ft')}`;
             li.onclick = () => {
                 modal.style.display = 'none';
                 // Startet das Tracking über den adsbManager
@@ -2023,10 +2023,7 @@ function setupAdsbEvents() {
         if (!AppState.aircraftMarker) return;
         const heightUnit = Settings.getValue('heightUnit', 'm');
         const speedUnit = Settings.getValue('windUnit', 'kt');
-        const altitudeFt = aircraftData.altitude;
-        const altitudeText = heightUnit === 'm'
-            ? `${Math.round(altitudeFt * 0.3048)} m`
-            : `${altitudeFt} ft`;
+        const altitudeText = AdsbManager.formatAircraftAltitude(aircraftData, heightUnit);
         const speedKt = aircraftData.velocity;
         const speed = Utils.convertWind(speedKt, speedUnit, 'kt');
         const hasNumericSpeed = Number.isFinite(speed);
@@ -2045,8 +2042,8 @@ function setupAdsbEvents() {
         const tooltipContent = `
             <strong>${aircraftData.callsign || 'N/A'}</strong><br>
             ${I18n.t('adsb.altitude')}: ${altitudeText}<br>
-            ${I18n.t('adsb.speed')}: ${speedText}<br>
-            ${I18n.t('adsb.vs')}: ${verticalRateText}
+            ${I18n.t('adsb.speed')}: ${speedText}${AdsbManager.isOnGround(aircraftData) ? '' : `<br>
+            ${I18n.t('adsb.vs')}: ${verticalRateText}`}
         `;
         AppState.aircraftMarker.setTooltipContent(tooltipContent);
     }
