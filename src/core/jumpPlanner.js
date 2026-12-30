@@ -10,6 +10,7 @@ import { Utils } from './utils.js';
 import * as weatherManager from './weatherManager.js';
 import { JUMP_RUN_DEFAULTS, CUTAWAY_VISUALIZATION_RADIUS_METERS, JUMPER_SEPARATION_TABLE, CONVERSIONS, FREEFALL_PHYSICS, ISA_CONSTANTS, CANOPY_OPENING_BUFFER_METERS, CUTAWAY_VERTICAL_SPEEDS_MPS } from './constants.js';
 import { I18n } from './i18n.js'; // Import ergänzt
+import { getHeightSettingMeters } from './heightUnits.js';
 
 // ===================================================================
 // 1. Haupt-Berechnungsfunktionen (Public API des Moduls)
@@ -24,7 +25,7 @@ import { I18n } from './i18n.js'; // Import ergänzt
  * @returns {number} Die empfohlene Separation in Sekunden.
  */
 export function getSeparationFromTAS(ias) {
-    const exitAltitudeFt = Settings.state.userSettings.exitAltitude * CONVERSIONS.METERS_TO_FEET;
+    const exitAltitudeFt = getHeightSettingMeters('exitAltitude', 3000) * CONVERSIONS.METERS_TO_FEET;
     const tas = Utils.calculateTAS(ias, exitAltitudeFt);
     if (tas === 'N/A' || !Number.isFinite(tas) || tas <= 0) {
         console.warn('TAS calculation failed or invalid, using default separation');
@@ -684,7 +685,7 @@ export function calculateCutAway(interpolatedData) {
 
     // 3. Den Tooltip mit dem übersetzten Status zusammenbauen
     const tooltipContent = `<b>${I18n.t('planner.cutaway_title', { state: translatedState })}</b><br>` +
-        `${I18n.t('planner.cutaway_alt')}: ${cutAwayAltitude} m<br>` +
+        `${I18n.t('planner.cutaway_alt')}: ${Math.round(cutAwayRaw)} ${heightUnit}<br>` +
         `${I18n.t('planner.cutaway_displacement')}: ${meanWindDirection.toFixed(0)}°, ${displacementDistance.toFixed(0)} m<br>` +
         `${I18n.t('planner.cutaway_time_speed')}: ${descentTime.toFixed(0)} s / ${verticalSpeedSelected.toFixed(1)} m/s<br>`;
 

@@ -27,6 +27,7 @@ import { getCapacitor } from '../core/capacitor-adapter.js';
 import { generateMeteogram } from '../core/meteogramChart.js';
 import { Directory } from '@capacitor/filesystem';
 import { I18n } from '../core/i18n.js';
+import { metersToStoredHeight } from '../core/heightUnits.js';
 import * as PinManager from '../core/pinManager.js';
 import * as RainRadar from '../core/rainRadarManager.js';
 
@@ -136,6 +137,7 @@ function initializeUIElements() {
     applySettingToCheckbox('showExitAreaCheckbox', Settings.state.userSettings.showExitArea);
     applySettingToCheckbox('showCutAwayFinder', Settings.state.userSettings.showCutAwayFinder);
     applySettingToInput('terrainClearance', Settings.state.userSettings.terrainClearance);
+    applySettingToInput('cutAwayAltitude', Settings.state.userSettings.cutAwayAltitude);
 
     if (Settings.state.userSettings.alerts) {
         applySettingToCheckbox('alertWindEnabled', Settings.state.userSettings.alerts.wind.enabled);
@@ -2288,14 +2290,17 @@ function setupAppEventListeners() {
             AppState.harpMarker.setLatLng([lat, lng]);
             Settings.state.userSettings.harpLat = lat;
             Settings.state.userSettings.harpLng = lng;
-            Settings.state.userSettings.openingAltitude = removed.openingAltitude;
-            Settings.state.userSettings.exitAltitude = removed.exitAltitude;
+            // Der Pin merkt sich Meter; Felder und Settings stehen in der eingestellten Höheneinheit
+            const openingAltitude = metersToStoredHeight(removed.openingAltitudeM);
+            const exitAltitude = metersToStoredHeight(removed.exitAltitudeM);
+            Settings.state.userSettings.openingAltitude = openingAltitude;
+            Settings.state.userSettings.exitAltitude = exitAltitude;
             Settings.save();
             // UI-Höhenfelder aktualisieren
             const openingInput = document.getElementById('openingAltitude');
             const exitInput = document.getElementById('exitAltitude');
-            if (openingInput) openingInput.value = removed.openingAltitude;
-            if (exitInput) exitInput.value = removed.exitAltitude;
+            if (openingInput) openingInput.value = openingAltitude;
+            if (exitInput) exitInput.value = exitAltitude;
         }
 
         // Live-Berechnung wiederherstellen
@@ -2349,14 +2354,6 @@ function setupAppEventListeners() {
 
         if (key === 'heightUnit') {
             updatePlannerUnits(value);
-            const lowerLimitLabel = document.querySelector('label[for="lowerLimit"]');
-            const upperLimitLabel = document.querySelector('label[for="upperLimit"]');
-            if (lowerLimitLabel) {
-                lowerLimitLabel.textContent = `Lower Limit (${value}):`;
-            }
-            if (upperLimitLabel) {
-                upperLimitLabel.textContent = `Upper Limit (${value}):`;
-            }
         }
 
         // Hinzugefügte Logik
@@ -2989,8 +2986,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         angleDifference = (angleDifference + 180) % 360 - 180;
 
         const angleRad = angleDifference * (Math.PI / 180);
-        const forwardOffset = Math.round(totalDistance * Math.cos(angleRad));
-        const lateralOffset = Math.round(totalDistance * Math.sin(angleRad));
+        // Die Offset-Felder stehen in der eingestellten Höheneinheit (m oder ft)
+        const forwardOffset = metersToStoredHeight(totalDistance * Math.cos(angleRad));
+        const lateralOffset = metersToStoredHeight(totalDistance * Math.sin(angleRad));
 
         Settings.state.userSettings.jumpRunTrackOffset = lateralOffset;
         Settings.state.userSettings.jumpRunTrackForwardOffset = forwardOffset;

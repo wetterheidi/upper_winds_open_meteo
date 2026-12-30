@@ -15,8 +15,19 @@ import { ENSEMBLE_VISUALIZATION, API_URLS } from './constants.js';
 import { I18n } from './i18n.js';
 import { SOUNDING_MODEL_ID } from './soundingManager.js';
 import { CUSTOM_PROFILE_MODEL_ID } from './customProfileImport.js';
+import { storedHeightToMeters } from './heightUnits.js';
 
 const METERS_PER_DEGREE_LAT = 111_320;
+
+/** Laufende Nummer der Abfragen: Nur die jüngste darf ihr Ergebnis übernehmen. */
+let latestRequest = 0;
+/** Ort + historisches Datum der zuletzt angeforderten bzw. der geladenen Ensemble-Daten. */
+let requestedKey = null;
+let loadedKey = null;
+/** Hinweis "keine Daten für diesen Zeitpunkt" nur einmal je Abfrage zeigen. */
+let missingTimeNotified = false;
+
+const _dataKey = () => [AppState.lastLat, AppState.lastLng, document.getElementById('historicalDatePicker')?.value || ''].join('|');
 
 // ===================================================================
 // 1. Öffentliche Hauptfunktionen (API des Moduls)
@@ -41,6 +52,10 @@ export async function fetchEnsembleWeatherData() {
 
     const loadingElement = document.getElementById('loading');
     if (loadingElement) loadingElement.style.display = 'block';
+
+    const request = ++latestRequest;
+    const key = _dataKey();
+    requestedKey = key;
 
     try {
         const lat = AppState.lastLat;
@@ -82,7 +97,8 @@ export async function fetchEnsembleWeatherData() {
             endDateStr = startDateStr;
         } else {
             const now = DateTime.utc();
-            startDateStr = now.toFormat('yyyy-MM-dd');
+            // Einen Tag früher beginnen: Die Hauptdaten starten je nach Modelllauf schon gestern
+            startDateStr = now.minus({ days: 1 }).toFormat('yyyy-MM-dd');
             endDateStr = now.plus({ days: 7 }).toFormat('yyyy-MM-dd');
         }
         const url = `${baseUrl}?latitude=${lat}&longitude=${lon}&hourly=${hourlyVariablesString}&models=${modelString}&start_date=${startDateStr}&end_date=${endDateStr}`;
@@ -99,18 +115,23 @@ export async function fetchEnsembleWeatherData() {
             throw new Error(I18n.t('ensemble.error_api_failed', { status: response.status }) + errorDetail);
         }
         const apiResponseData = await response.json();
+        if (request !== latestRequest) return false; // von einer neueren Abfrage überholt
         AppState.ensembleModelsData = {};
+        loadedKey = key;
+        missingTimeNotified = false;
 
         // Die API liefert für jedes Modell einen eigenen Satz von Variablen (z.B. temperature_2m_icon_global).
         // Wir teilen diese auf und erstellen für jedes Modell ein eigenes "hourly"-Objekt.
+        // Bei nur einem Modell lässt die API den Modellnamen am Variablennamen weg.
         const sharedTimeArray = apiResponseData.hourly.time;
         modelsToFetch.forEach(modelName => {
             const modelSpecificHourlyData = { time: [...sharedTimeArray] };
             let foundDataForThisModel = false;
             baseVariablesList.forEach(baseVar => {
-                const suffixedVarKey = `${baseVar}_${modelName}`;
-                if (apiResponseData.hourly[suffixedVarKey]) {
-                    modelSpecificHourlyData[baseVar] = apiResponseData.hourly[suffixedVarKey];
+                const values = apiResponseData.hourly[`${baseVar}_${modelName}`]
+                    ?? (modelsToFetch.length === 1 ? apiResponseData.hourly[baseVar] : undefined);
+                if (values) {
+                    modelSpecificHourlyData[baseVar] = values;
                     foundDataForThisModel = true;
                 } else {
                     modelSpecificHourlyData[baseVar] = null;
@@ -123,6 +144,7 @@ export async function fetchEnsembleWeatherData() {
 
         return true;
     } catch (error) {
+        if (request !== latestRequest) return false;
         console.error("Failed to fetch ensemble weather data:", error);
         if (error.name === 'TimeoutError' || error.name === 'AbortError') {
             Utils.handleError(I18n.t('messages.api_timeout'));
@@ -131,20 +153,55 @@ export async function fetchEnsembleWeatherData() {
         }
         return false;
     } finally {
-        if (loadingElement) loadingElement.style.display = 'none';
+        if (loadingElement && request === latestRequest) loadingElement.style.display = 'none';
     }
+}
+
+/**
+ * Index des im Slider gewählten Zeitpunkts in den Ensemble-Daten. Die Zeitachsen von Haupt- und
+ * Ensemble-Daten beginnen nicht immer gleich, der Slider-Index gilt nur für die Hauptdaten.
+ * @returns {number} Index oder -1, wenn das Ensemble diesen Zeitpunkt nicht enthält.
+ * @private
+ */
+function _findEnsembleTimeIndex(sliderIndex) {
+    const hour = AppState.weatherData?.time?.[sliderIndex]?.substring(0, 13); // "YYYY-MM-DDTHH"
+    const times = Object.values(AppState.ensembleModelsData)[0]?.time;
+    return hour && times ? times.findIndex(t => t.substring(0, 13) === hour) : -1;
 }
 
 /**
  * Verarbeitet die geladenen Ensemble-Daten und steuert die Visualisierung
  * basierend auf dem vom Benutzer ausgewählten Szenario.
- * @param {number} sliderIndex - Der Index des Zeitschiebereglers.
+ * @param {number} mainIndex - Der Index des Zeitschiebereglers (bezogen auf die Hauptdaten).
  * @param {number} interpStep - Der Interpolationsschritt.
  */
-export function processAndVisualizeEnsemble(sliderIndex, interpStep) {
+export function processAndVisualizeEnsemble(mainIndex, interpStep) {
     clearEnsembleVisualizations();
+    if (!Settings.state.userSettings.selectedEnsembleModels?.length) return;
+
+    // DIP oder Datum geändert: Die geladenen Daten gelten für einen anderen Ort -> neu holen
+    // (je Ort nur einmal, damit ein API-Fehler nicht zu Dauerabfragen führt).
+    const key = _dataKey();
+    if (AppState.lastLat != null && AppState.lastLng != null && loadedKey !== key) {
+        if (requestedKey !== key) {
+            fetchEnsembleWeatherData().then(success => {
+                if (success) processAndVisualizeEnsemble(parseInt(document.getElementById('timeSlider')?.value) || 0, interpStep);
+            });
+        }
+        return;
+    }
 
     if (!AppState.ensembleModelsData || Object.keys(AppState.ensembleModelsData).length === 0) {
+        return;
+    }
+
+    const sliderIndex = _findEnsembleTimeIndex(mainIndex);
+    if (sliderIndex < 0) {
+        console.warn('No ensemble data for the selected time:', AppState.weatherData?.time?.[mainIndex]);
+        if (AppState.weatherData && !missingTimeNotified) {
+            missingTimeNotified = true;
+            Utils.handleMessage(I18n.t('ensemble.no_data_for_time'));
+        }
         return;
     }
 
@@ -341,7 +398,7 @@ function calculateEnsembleScenarioProfile(scenarioType, sliderIndex) {
  * Wrapper, der `JumpPlanner.calculateExitCircle` mit den Daten eines spezifischen
  * Ensemble-Modells oder Szenario-Profils aufruft.
  * @param {string} profileIdentifier - Name des Modells oder Szenarios.
- * @param {number} sliderIndex - Der Index des Zeitpunkts.
+ * @param {number} sliderIndex - Der Index des Zeitpunkts in den Ensemble-Daten.
  * @param {object} specificProfileData - Das Wetterdatenobjekt für dieses Profil.
  * @returns {object|null} Ein standardisiertes Ergebnisobjekt oder null bei einem Fehler.
  * @private
@@ -371,8 +428,14 @@ function calculateExitCircleForEnsemble(profileIdentifier, sliderIndex, specific
 
     const interpStep = getInterpolationStep();
     const heightUnit = Settings.getValue('heightUnit', 'm');
-    const originalGlobalWeatherData = AppState.weatherData;
-    AppState.weatherData = weatherDataForProfile.hourly;
+    // Die Interpolation liest Level und Wolkenschwellen aus dem AppState. Beide gehören zum
+    // Hauptmodell (z. B. native ICON-Level) und passen nicht zu den Standard-Druckleveln des
+    // Ensembles: vorübergehend zusammen mit den Wetterdaten austauschen.
+    const original = {
+        weatherData: AppState.weatherData,
+        customPressureLevels: AppState.customPressureLevels,
+        cloudThresholds: AppState.cloudThresholds,
+    };
 
     let result = null;
     let meanWindResult = { meanWindDir: 'N/A', meanWindSpeedMps: 'N/A' };
@@ -380,6 +443,9 @@ function calculateExitCircleForEnsemble(profileIdentifier, sliderIndex, specific
     const originalCalculateJump = Settings.state.userSettings.calculateJump;
     const originalShowExitArea = Settings.state.userSettings.showExitArea;
     try {
+        AppState.weatherData = weatherDataForProfile.hourly;
+        AppState.customPressureLevels = null;
+        AppState.cloudThresholds = weatherManager.analyzeCloudLayers(AppState.weatherData);
         Settings.state.userSettings.calculateJump = true;
         Settings.state.userSettings.showExitArea = true;
 
@@ -401,8 +467,7 @@ function calculateExitCircleForEnsemble(profileIdentifier, sliderIndex, specific
             const uComponents = interpolatedData.map(d => -Utils.convertWind(d.spd, 'm/s', 'km/h') * Math.sin(d.dir * Math.PI / 180));
             const vComponents = interpolatedData.map(d => -Utils.convertWind(d.spd, 'm/s', 'km/h') * Math.cos(d.dir * Math.PI / 180));
 
-            const openingAltitudeAGL = parseInt(document.getElementById('openingAltitude')?.value) || 1200;
-            const legHeightDownwind = parseInt(document.getElementById('legHeightDownwind')?.value) || 0;
+            const { openingAltitudeAGL, legHeightDownwind } = _meanWindLayerMeters();
             const elevation = Math.round(AppState.lastAltitude);
             const upperLimit = elevation + openingAltitudeAGL - 200;
             const lowerLimit = elevation + legHeightDownwind;
@@ -417,7 +482,7 @@ function calculateExitCircleForEnsemble(profileIdentifier, sliderIndex, specific
         console.error(`Error in calculateExitCircle for profile ${profileIdentifier}:`, error);
         result = null;
     } finally {
-        AppState.weatherData = originalGlobalWeatherData;
+        Object.assign(AppState, original);
         Settings.state.userSettings.calculateJump = originalCalculateJump;
         Settings.state.userSettings.showExitArea = originalShowExitArea;
     }
@@ -586,8 +651,7 @@ function drawEnsembleCircle(exitResult, color, label) {
         }
     }
 
-    const openingAltitudeAGL = parseInt(document.getElementById('openingAltitude')?.value) || Settings.state.userSettings.openingAltitude || 1200;
-    const lowerLimitDisplay = parseInt(document.getElementById('legHeightDownwind')?.value) || Settings.state.userSettings.legHeightDownwind || 0;
+    const { openingAltitudeAGL, legHeightDownwind: lowerLimitDisplay } = _meanWindLayerMeters();
     const upperLimitDisplay = openingAltitudeAGL - 200;
 
     const heightUnit = Settings.getValue('heightUnit', 'm');
@@ -622,6 +686,16 @@ function drawEnsembleCircle(exitResult, color, label) {
 // ===================================================================
 // 4. Interne Hilfsfunktionen
 // ===================================================================
+
+/** Öffnungs- und Downwind-Höhe aus den Eingabefeldern in Metern AGL. */
+function _meanWindLayerMeters() {
+    const opening = parseInt(document.getElementById('openingAltitude')?.value);
+    const downwind = parseInt(document.getElementById('legHeightDownwind')?.value);
+    return {
+        openingAltitudeAGL: opening ? storedHeightToMeters(opening) : 1200,
+        legHeightDownwind: downwind ? storedHeightToMeters(downwind) : 0,
+    };
+}
 
 /**
  * Erzeugt eine deterministische, aber optisch unterscheidbare Farbe aus einem String.

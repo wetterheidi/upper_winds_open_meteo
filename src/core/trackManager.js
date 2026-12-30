@@ -12,6 +12,7 @@ import { interpolateWeatherData } from './weatherManager.js';
 import { getCapacitor } from './capacitor-adapter.js';
 import { Settings } from './settings.js';
 import { I18n } from './i18n.js';
+import { getHeightSettingMeters } from './heightUnits.js';
 import { TRACK_REFERENCE_DEFAULTS } from './constants.js';
 
 // ===================================================================
@@ -389,7 +390,7 @@ export async function exportToGpx(sliderIndex, interpStep, heightUnit) {
     const [jumpRunStartLat, jumpRunStartLng] = trackData.latlngs[0];
     const [jumpRunEndLat, jumpRunEndLng] = trackData.latlngs[1];
 
-    const exitAltitudeAGL = Settings.getValue('exitAltitude', 3000);
+    const exitAltitudeAGL = Math.round(getHeightSettingMeters('exitAltitude', 3000));
     const exitAltitudeMSL = dipElevation + exitAltitudeAGL;
 
     let gpxContent = `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
@@ -489,9 +490,9 @@ export async function exportLandingPatternToGpx() {
 
     const baseHeight = Math.round(AppState.lastAltitude);
 
-    const legHeightDownwind = Settings.getValue('legHeightDownwind', 300);
-    const legHeightBase = Settings.getValue('legHeightBase', 200);
-    const legHeightFinal = Settings.getValue('legHeightFinal', 100);
+    const legHeightDownwind = Math.round(getHeightSettingMeters('legHeightDownwind', 300));
+    const legHeightBase = Math.round(getHeightSettingMeters('legHeightBase', 200));
+    const legHeightFinal = Math.round(getHeightSettingMeters('legHeightFinal', 100));
 
     const eleDownwind = baseHeight + legHeightDownwind;
     const eleBase = baseHeight + legHeightBase;
@@ -1152,8 +1153,8 @@ export async function exportCompositeJumpGpx(options) {
 
         const baseHeight = Math.round(AppState.lastAltitude);
         const safeBaseHeight = (!isNaN(baseHeight) && baseHeight !== null) ? baseHeight : 0;
-        const exitAltitudeAGL = Settings.getValue('exitAltitude', 3000);
-        const openingAltitudeAGL = Settings.getValue('openingAltitude', 1200);
+        const exitAltitudeAGL = Math.round(getHeightSettingMeters('exitAltitude', 3000));
+        const openingAltitudeAGL = Math.round(getHeightSettingMeters('openingAltitude', 1200));
         const buffer = 200;
 
         const interpolatedData = needsWeather
@@ -1196,9 +1197,9 @@ ${pointsString}    </trkseg>
         if (includePattern) {
             const pattern = JumpPlanner.calculateLandingPatternCoords(AppState.lastLat, AppState.lastLng, interpolatedData);
             if (pattern) {
-                const legHeightDownwind = Settings.getValue('legHeightDownwind', 300);
-                const legHeightBase = Settings.getValue('legHeightBase', 200);
-                const legHeightFinal = Settings.getValue('legHeightFinal', 100);
+                const legHeightDownwind = Math.round(getHeightSettingMeters('legHeightDownwind', 300));
+                const legHeightBase = Math.round(getHeightSettingMeters('legHeightBase', 200));
+                const legHeightFinal = Math.round(getHeightSettingMeters('legHeightFinal', 100));
 
                 const eleDown = safeBaseHeight + legHeightDownwind;
                 const eleBase = safeBaseHeight + legHeightBase;

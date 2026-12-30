@@ -348,8 +348,8 @@
         "place_harp_click": "Click the map to place the HARP marker.",
         "start_tracking_first": "Please start Live Tracking first.",
         "leg_order_adjusted": "Adjusted {id} to {adjustedValue} to maintain valid leg order.",
-        "opening_alt_range": "Opening altitude must be between 500 and 15000 meters.",
-        "exit_alt_range": "Exit altitude must be between 500 and 15000 meters.",
+        "opening_alt_range": "Opening altitude must be between {min} and {max} {unit}.",
+        "exit_alt_range": "Exit altitude must be between {min} and {max} {unit}.",
         "enter_coords": "Please enter coordinates.",
         "invalid_coords_format": "Invalid coordinates. Please enter a valid MGRS or Decimal Degree format.",
         "poi_search_error": "An error occurred during the search.",
@@ -478,7 +478,8 @@
         "error_api_limit": "API-Limit for ensemble data reached. Please wait a moment and retry again.",
         "error_api_failed": "API request failed: {status}",
         "tooltip_mean_wind": "Mean Wind {lower}-{upper} {unit} AGL:<br>{dir}° {speed} {windUnit}",
-        "all_models_deselected": "All ensemble models deselected."
+        "all_models_deselected": "All ensemble models deselected.",
+        "no_data_for_time": "No ensemble data available for the selected time."
     },
     "tracking": {
         "disclosure_title": "Notice on Location Use",

@@ -58,10 +58,11 @@ The project utilizes a modular architecture optimized for web and mobile platfor
 * **`state.js`**: Defines the global `AppState` object.
 * **`settings.js`**: Manages user settings, persistence (localStorage), and feature access. *(Note: Password protection is currently disabled via config)*.
 * **`constants.js`**: Contains global static constants (physics, conversions, API URLs, UI defaults).
+* **`heightUnits.js`**: Single place for the m/ft unit of planner heights. Input fields and stored settings are always in the selected height unit; read them for calculations or exports via `getHeightSettingMeters` / `storedHeightToMeters`.
 * **`weatherManager.js`**: Handles fetching and interpolation of weather data from Open-Meteo. Includes cloud layer analysis and the ICON fallback when api.open-meteo.com is down (outage flag in `openMeteoServers.js`).
 * **`jumpPlanner.js`**: Contains pure calculation logic for skydiving aspects (freefall, canopy, JRT, landing pattern, cutaway, terrain analysis).
 * **`locationManager.js`**: Logic for location search (Open-Meteo Geocoding, Overpass API for POIs) and management of favorites/history.
-* **`ensembleManager.js`**: Manages fetching, processing, and preparing data for ensemble forecasts.
+* **`ensembleManager.js`**: Manages fetching, processing, and preparing data for ensemble forecasts. Matches the main forecast by timestamp (not slider index) and refetches when the DIP or the historical date changes.
 * **`customProfileImport.js`**: Parses own profile files (format presets for Windsond TXT/CSV, Graw and NinJo as plain data; Graw profiles get leading heights and missing pressure reconstructed hypsometrically, ready for custom column mappings) and converts them into a single-time-step `weatherData` object.
 * **`customProfileManager.js`**: Holds the imported own profile and supplies it to `weatherManager.fetchWeather` when "Own Profile" is selected.
 * **`customProfileDialog.js`**: Import dialog (format, time zone, launch elevation, surface wind), builds its own DOM so web and mobile can share it.

@@ -18,6 +18,7 @@ import { DateTime } from 'luxon';
 import { generateMeteogram } from '../core/meteogramChart.js';
 import { CANOPY_OPENING_BUFFER_METERS, CONVERSIONS } from '../core/constants.js';
 import { I18n } from '../core/i18n.js';
+import { metersToStoredHeight } from '../core/heightUnits.js';
 import { keepFloatingPopupAnchored, positionFloatingPopup } from '../core/floatingPopup.js';
 import { SOUNDING_MODEL_ID } from '../core/soundingManager.js';
 import { CUSTOM_PROFILE_MODEL_ID, decodeProfileBytes } from '../core/customProfileImport.js';
@@ -1314,24 +1315,26 @@ function setupInputEvents() {
         if (!input) return;
 
         input.addEventListener('blur', () => {
-            let value = parseInt(input.value) || defaultValue;
+            // Grenzen und Standardwerte sind in Metern definiert, die Felder stehen in der Höheneinheit
+            const inUnit = (meters) => metersToStoredHeight(meters);
+            let value = parseInt(input.value) || inUnit(defaultValue);
 
             const finalInput = document.getElementById('legHeightFinal');
             const baseInput = document.getElementById('legHeightBase');
             const downwindInput = document.getElementById('legHeightDownwind');
 
-            let isValid = (!isNaN(value) && value >= 50 && value <= 1000 && Utils.validateLegHeights(finalInput, baseInput, downwindInput));
+            let isValid = (!isNaN(value) && value >= inUnit(50) && value <= inUnit(1000) && Utils.validateLegHeights(finalInput, baseInput, downwindInput));
 
             if (!isValid) {
                 // Die Logik zur automatischen Korrektur von früher
-                let adjustedValue = defaultValue;
-                const finalVal = parseInt(finalInput.value) || 100;
-                const baseVal = parseInt(baseInput.value) || 200;
-                const downwindVal = parseInt(downwindInput.value) || 300;
+                let adjustedValue = inUnit(defaultValue);
+                const finalVal = parseInt(finalInput.value) || inUnit(100);
+                const baseVal = parseInt(baseInput.value) || inUnit(200);
+                const downwindVal = parseInt(downwindInput.value) || inUnit(300);
 
-                if (id === 'legHeightFinal') adjustedValue = Math.min(baseVal - 1, 100);
-                if (id === 'legHeightBase') adjustedValue = Math.max(finalVal + 1, Math.min(downwindVal - 1, 200));
-                if (id === 'legHeightDownwind') adjustedValue = Math.max(baseVal + 1, 300);
+                if (id === 'legHeightFinal') adjustedValue = Math.min(baseVal - 1, inUnit(100));
+                if (id === 'legHeightBase') adjustedValue = Math.max(finalVal + 1, Math.min(downwindVal - 1, inUnit(200)));
+                if (id === 'legHeightDownwind') adjustedValue = Math.max(baseVal + 1, inUnit(300));
 
                 input.value = adjustedValue;
                 value = adjustedValue; // Wichtig: Den Wert für das Event aktualisieren
@@ -1355,13 +1358,21 @@ function setupInputEvents() {
     setupInput('lowerLimit', 'change', 300);
     setupInput('upperLimit', 'change', 300);
 
+    // Zulässiger Bereich für Absprung- und Öffnungshöhe (500–15000 m) in der eingestellten Einheit
+    const jumpAltitudeRange = () => ({
+        min: metersToStoredHeight(500),
+        max: metersToStoredHeight(15000),
+        unit: Settings.getValue('heightUnit', 'm')
+    });
+
     setupInput('openingAltitude', 'change', 300, (value) => {
-        if (isNaN(value) || value < 500 || value > 15000) {
-            Utils.handleError(I18n.t('messages.opening_alt_range'));
+        const range = jumpAltitudeRange();
+        if (isNaN(value) || value < range.min || value > range.max) {
+            Utils.handleError(I18n.t('messages.opening_alt_range', range));
 
             // Event auslösen, um die UI zurückzusetzen
             document.dispatchEvent(new CustomEvent('ui:invalidInput', {
-                detail: { id: 'openingAltitude', defaultValue: 1200 }
+                detail: { id: 'openingAltitude', defaultValue: metersToStoredHeight(1200) }
             }));
             return false; // Verhindert weiterhin das Senden des 'ui:inputChanged' Events
         }
@@ -1369,12 +1380,13 @@ function setupInputEvents() {
     });
 
     setupInput('exitAltitude', 'change', 300, (value) => {
-        if (isNaN(value) || value < 500 || value > 15000) {
-            Utils.handleError(I18n.t('messages.exit_alt_range'));
+        const range = jumpAltitudeRange();
+        if (isNaN(value) || value < range.min || value > range.max) {
+            Utils.handleError(I18n.t('messages.exit_alt_range', range));
 
             //Event auslösen, um die UI zurückzusetzen
             document.dispatchEvent(new CustomEvent('ui:invalidInput', {
-                detail: { id: 'exitAltitude', defaultValue: 3000 }
+                detail: { id: 'exitAltitude', defaultValue: metersToStoredHeight(3000) }
             }));
             return false;
         }

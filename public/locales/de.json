@@ -348,8 +348,8 @@
         "place_harp_click": "Klicken Sie auf die Karte, um den HARP-Marker in der Karte zu setzen.",
         "start_tracking_first": "Bitte starten Sie zuerst das Live-Tracking.",
         "leg_order_adjusted": "{id} auf {adjustedValue} angepasst, um Reihenfolge einzuhalten.",
-        "opening_alt_range": "Öffnungshöhe muss zwischen 500 und 15000 Metern liegen.",
-        "exit_alt_range": "Absprunghöhe muss zwischen 500 und 15000 Metern liegen.",
+        "opening_alt_range": "Öffnungshöhe muss zwischen {min} und {max} {unit} liegen.",
+        "exit_alt_range": "Absprunghöhe muss zwischen {min} und {max} {unit} liegen.",
         "enter_coords": "Bitte Koordinaten eingeben.",
         "invalid_coords_format": "Ungültige Koordinaten. Bitte MGRS oder Dezimalgrad nutzen.",
         "poi_search_error": "Ein Fehler ist während der Suche aufgetreten.",
@@ -478,7 +478,8 @@
         "error_api_limit": "API-Limit für Ensemble-Daten erreicht. Bitte kurz warten und erneut versuchen.",
         "error_api_failed": "API-Anfrage fehlgeschlagen: {status}",
         "tooltip_mean_wind": "Mittlerer Wind {lower}-{upper} {unit} AGL:<br>{dir}° {speed} {windUnit}",
-        "all_models_deselected": "Alle Ensemble-Modelle abgewählt."
+        "all_models_deselected": "Alle Ensemble-Modelle abgewählt.",
+        "no_data_for_time": "Für den gewählten Zeitpunkt gibt es keine Ensemble-Daten."
     },
     "tracking": {
         "disclosure_title": "Hinweis zur Standortnutzung",

@@ -7,6 +7,7 @@
 
 import { Utils } from '../core/utils.js';
 import { Settings } from '../core/settings.js';
+import { convertHeightSettings } from '../core/heightUnits.js';
 import { fetchEnsembleWeatherData, processAndVisualizeEnsemble } from '../core/ensembleManager.js';
 import { SOUNDING_MODEL_ID } from '../core/soundingManager.js';
 import { CUSTOM_PROFILE_MODEL_ID } from '../core/customProfileImport.js';
@@ -157,9 +158,12 @@ export function updateEnsembleModelUI(availableModels) {
 /**
  * Aktualisiert Labels, Limits und Werte im Planner basierend auf der gewählten Einheit.
  * @param {string} unit - Die neue Einheit ('m' oder 'ft').
- * @param {boolean} convertValues - Ob die aktuellen Werte umgerechnet werden sollen (false beim Initialisieren).
+ * @param {boolean} convertValues - Ob Eingabefelder und gespeicherte Werte umgerechnet werden sollen
+ *        (nur beim tatsächlichen Umschalten der Einheit; false beim Initialisieren).
 */
 export function updatePlannerUnits(unit, convertValues = true) {
+    if (convertValues) convertHeightSettings(unit);
+
     const isFeet = unit === 'ft';
     const suffix = isFeet ? '(ft AGL):' : '(m AGL):';
     const suffixSimple = isFeet ? '(ft):' : '(m):';
@@ -201,16 +205,13 @@ export function updatePlannerUnits(unit, convertValues = true) {
                 inputEl.max = field.max;
                 inputEl.step = field.step;
             }
-
-            if (convertValues) {
-                const currentValue = parseFloat(inputEl.value);
-                if (!isNaN(currentValue)) {
-                    inputEl.value = isFeet
-                        ? Math.round(currentValue * 3.28084)
-                        : Math.round(currentValue / 3.28084);
-                }
-            }
         }
+    });
+
+    // Grenzen der Mittelwind-Schicht (Wetter-Panel)
+    [['lowerLimit', 'weather.lower_limit'], ['upperLimit', 'weather.upper_limit']].forEach(([id, key]) => {
+        const label = document.querySelector(`label[for="${id}"]`);
+        if (label) label.textContent = `${I18n.t(key).replace(/\s*\(.*\).*$/, '')} ${suffixSimple}`;
     });
 
     updateOffsetNmHints();

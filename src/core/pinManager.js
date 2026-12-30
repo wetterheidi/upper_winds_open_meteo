@@ -1,5 +1,5 @@
 import { AppState } from './state.js';
-import { Settings } from './settings.js';
+import { getHeightSettingMeters } from './heightUnits.js';
 
 const MAX_PINS = 4;
 
@@ -24,8 +24,9 @@ export function createPin(visualizationData, trackDrawData, trackData) {
         visualizationData: _deepClone(visualizationData),
         trackDrawData: _deepClone(trackDrawData),
         trackData: trackData ? _deepClone(trackData) : null,
-        openingAltitude: Settings.state.userSettings.openingAltitude,
-        exitAltitude: Settings.state.userSettings.exitAltitude,
+        // In Metern: Die Höheneinheit kann bis zum Entfernen des Pins umgeschaltet werden
+        openingAltitudeM: getHeightSettingMeters('openingAltitude', 1200),
+        exitAltitudeM: getHeightSettingMeters('exitAltitude', 3000),
         marker: null,
         isActive: false
     };
